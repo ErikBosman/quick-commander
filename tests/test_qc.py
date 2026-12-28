@@ -1,0 +1,537 @@
+"""python3 -m unittest discover -s tests"""
+
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import unittest
+import zipfile
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from qclib import ops, term, tools, vfs, viewer  # noqa: E402
+from qclib.editor import Editor, write_file  # noqa: E402
+from qclib.panel import Panel, Tab, natural  # noqa: E402
+from qclib.vfs import LOCAL  # noqa: E402
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.t = os.path.realpath(tempfile.mkdtemp(prefix="qc-t-"))
+        self.addCleanup(shutil.rmtree, self.t, True)
+        os.environ["XDG_DATA_HOME"] = self.p("data")
+        ops.TRASHED.clear()
+
+    def p(self, *a):
+        return os.path.join(self.t, *a)
+
+    def w(self, name, data="x", mt=None):
+        p = self.p(name)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as f:
+            f.write(data if isinstance(data, bytes) else data.encode())
+        if mt:
+            os.utime(p, (mt, mt))
+        return p
+
+    def r(self, *name):
+        with open(self.p(*name), "rb") as f:
+            return f.read()
+
+    def job(self, *a, answers=(), **k):
+        j = ops.Job(*a, **k)
+        j.start()
+        ans, asked = list(answers), []
+        while not j.finished:
+            if j.question:
+                q = j.question
+                asked.append(q)
+                j.reply(ans.pop(0) if ans else "abort")
+            time.sleep(0.002)
+        self.assertIsNone(j.error)
+        self.asked = asked
+        left = [f for d, _, fs in os.walk(self.t) for f in fs if f.startswith(".qc-")]
+        self.assertEqual(left, [], "temporary files left behind")
+        return j
+
+
+class Copy(Base):
+    def test_tree(self):
+        big = os.urandom(9 << 20)
+        self.w("a/x", big, 1e9)
+        self.w("a/s/y", "y")
+        os.symlink("x", self.p("a/l"))
+        os.chmod(self.p("a/x"), 0o751)
+        os.mkdir(self.p("b"))
+        j = self.job("copy", LOCAL, [self.p("a")], LOCAL, self.p("b"))
+        self.assertEqual(self.r("b/a/x"), big)
+        self.assertEqual(self.r("b/a/s/y"), b"y")
+        self.assertEqual(os.readlink(self.p("b/a/l")), "x")
+        st = os.stat(self.p("b/a/x"))
+        self.assertEqual((stat.S_IMODE(st.st_mode), st.st_mtime), (0o751, 1e9))
+        self.assertEqual((j.fdone, j.done), (j.files, j.total))
+
+    def test_conflicts(self):
+        self.w("a/f", "new", 2e9)
+        self.w("b/f", "old", 1e9)
+        go = lambda *ans, kind="copy": self.job(kind, LOCAL, [self.p("a/f")], LOCAL, self.p("b"), answers=ans)
+        go("skip")
+        self.assertEqual(self.r("b/f"), b"old")
+        go("abort")
+        self.assertEqual(self.r("b/f"), b"old")
+        go(("rename", "g"))
+        self.assertEqual(self.r("b/g"), b"new")
+        go("append")
+        self.assertEqual(self.r("b/f"), b"oldnew")
+        os.utime(self.p("b/f"), (3e9, 3e9))
+        go("newer_all")
+        self.assertEqual(self.r("b/f"), b"oldnew")
+        go("over")
+        self.assertEqual(self.r("b/f"), b"new")
+        go("skip", kind="move")
+        self.assertTrue(os.path.exists(self.p("a/f")))
+        go("over", kind="move")
+        self.assertFalse(os.path.exists(self.p("a/f")))
+
+    def test_self_and_into_self(self):
+        self.w("a/s/f", "1")
+        for kind in ("copy", "move"):
+            self.job(kind, LOCAL, [self.p("a/s/f")], LOCAL, self.p("a/s"), answers=["skip"])
+            self.assertEqual(self.asked[0][0], "error")
+            self.job(kind, LOCAL, [self.p("a")], LOCAL, self.p("a/s"), answers=["skip"])
+            self.assertEqual(self.asked[0][0], "error")
+            self.job(kind, LOCAL, [self.p("a")], LOCAL, self.t, answers=["skip", "skip"])
+            self.assertEqual(self.r("a/s/f"), b"1")
+        os.symlink("f", self.p("a/s/l"))  # copy over a link's own target
+        self.job("copy", LOCAL, [self.p("a/s/f")], LOCAL, self.p("a/s/l"), into=False, answers=["over", "skip"])
+        self.assertEqual(self.r("a/s/f"), b"1")
+
+    def test_move_merge_partial(self):
+        self.w("a/d/1", "n1")
+        self.w("a/d/2", "n2")
+        self.w("b/d/1", "o1")
+        self.job("move", LOCAL, [self.p("a/d")], LOCAL, self.p("b"), answers=["skip"])
+        self.assertEqual((self.r("b/d/1"), self.r("b/d/2"), self.r("a/d/1")), (b"o1", b"n2", b"n1"))
+        self.assertFalse(os.path.exists(self.p("a/d/2")))
+
+    def test_rename(self):
+        self.w("f", "1")
+        self.job("move", LOCAL, [self.p("f")], LOCAL, self.p("g"), into=False)
+        self.assertEqual(self.r("g"), b"1")
+        self.job("move", LOCAL, [self.p("g")], LOCAL, self.p("G"), into=False)
+        self.assertEqual(self.r("G"), b"1")
+
+    def test_errors(self):
+        os.mkfifo(self.p("ff"))
+        os.mkdir(self.p("b"))
+        self.w("locked/f")
+        os.chmod(self.p("locked/f"), 0)
+        self.job("copy", LOCAL, [self.p("ff"), self.p("locked")], LOCAL, self.p("b"), answers=["skip"] * 3)
+        self.assertFalse(os.path.exists(self.p("b/ff")))
+        self.job("copy", LOCAL, ["/proc/version"], LOCAL, self.p("b"))
+        self.assertIn(b"Linux", self.r("b/version"))
+
+    def test_delete_keeps_link_target(self):
+        self.w("real/f", "1")
+        os.mkdir(self.p("gone"))
+        os.symlink(self.p("real"), self.p("gone/l"))
+        self.job("delete", LOCAL, [self.p("gone")])
+        self.assertFalse(os.path.exists(self.p("gone")))
+        self.assertEqual(self.r("real/f"), b"1")
+
+    def test_trash_undo(self):
+        self.w("a é/f", "1")
+        self.w("b/a é", "2")
+        self.job("trash", LOCAL, [self.p("a é"), self.p("b/a é")])
+        self.assertFalse(os.path.exists(self.p("a é")))
+        info = self.r("data/Trash/info/a é.trashinfo").decode()
+        self.assertIn("Path=" + self.t + "/a%20%C3%A9\n", info)
+        self.assertEqual(ops.undo_trash(), (2, []))
+        self.assertEqual((self.r("a é/f"), self.r("b/a é")), (b"1", b"2"))
+        self.assertEqual(os.listdir(self.p("data/Trash/info")), [])
+
+    def test_sync_job(self):
+        self.w("a/d/n", "1")
+        self.w("a/f", "new")
+        self.w("b/f", "old")
+        self.w("b/gone", "w")
+        self.job(
+            "sync",
+            LOCAL,
+            [],
+            LOCAL,
+            pairs=[(self.p("a/d/n"), self.p("b/d/n")), (self.p("a/f"), self.p("b/f")), (None, self.p("b/gone"))],
+        )
+        self.assertEqual((self.r("b/d/n"), self.r("b/f")), (b"1", b"new"))
+        self.assertFalse(os.path.exists(self.p("b/gone")))
+        self.assertEqual(ops.undo_trash()[0], 1)
+
+
+class Archives(Base):
+    def zip(self):
+        with zipfile.ZipFile(self.p("z.zip"), "w") as z:
+            z.writestr("d/a.txt", "a")
+            z.writestr("../../evil", "k")
+            z.writestr("top", "t")
+        return vfs.open_archive(LOCAL, self.p("z.zip"), (LOCAL, self.t, "z.zip"))
+
+    def test_zip(self):
+        z = self.zip()
+        self.assertEqual({e.name for e in z.list("/")}, {"d", "evil", "top"})
+        os.mkdir(self.p("out"))
+        self.job("copy", z, ["/d", "/evil"], LOCAL, self.p("out"))
+        self.assertEqual((self.r("out/d/a.txt"), self.r("out/evil")), (b"a", b"k"))
+        self.w("n/x", "new")
+        self.w("top", "replaced")
+        self.job("move", LOCAL, [self.p("n"), self.p("top")], z, "/", answers=["over"])
+        self.assertFalse(os.path.exists(self.p("n")))
+        self.assertEqual(z.open("/n/x").read(), b"new")
+        self.job("delete", z, ["/d"])
+        with zipfile.ZipFile(self.p("z.zip")) as q:
+            self.assertIsNone(q.testzip())
+            self.assertEqual(q.read("top"), b"replaced")
+            self.assertEqual(sorted(q.namelist()), ["../../evil", "n/", "n/x", "top"])
+
+    def test_zip_abort_keeps_all(self):
+        z = self.zip()
+        before = self.r("z.zip")
+        self.w("n1")
+        self.w("top")
+        self.job("move", LOCAL, [self.p("n1"), self.p("top")], z, "/", answers=["abort"])
+        self.assertEqual(self.r("z.zip"), before)
+        self.assertTrue(os.path.exists(self.p("n1")))
+
+    def test_tar_and_7z(self):
+        self.w("s/d/f", "content")
+        with tarfile.open(self.p("t.tgz"), "w:gz") as t:
+            t.add(self.p("s"), "s")
+        files = ["t.tgz"]
+        if shutil.which("7z"):
+            subprocess.run(["7z", "a", self.p("t.7z"), "s"], cwd=self.t, stdout=subprocess.DEVNULL, check=True)
+            files.append("t.7z")
+        for n in files:
+            fs = vfs.open_archive(LOCAL, self.p(n), None)
+            self.assertEqual(fs.open("/s/d/f").read(), b"content")
+            self.job("copy", fs, ["/s"], LOCAL, self.p("out-" + n), answers=["abort"], into=False)
+            self.assertEqual(self.r("out-" + n, "d/f"), b"content")
+
+    def test_broken(self):
+        for n in ("x.zip", "x.tar", "x.d64", "x.7z"):
+            self.w(n, "garbage")
+            with self.assertRaises(OSError):
+                vfs.open_archive(LOCAL, self.p(n), None)
+
+    def test_d64(self):
+        img = bytearray(174848)
+        off = lambda t, s: (
+            (sum(21 if i < 18 else 19 if i < 25 else 18 if i < 31 else 17 for i in range(1, t)) + s) * 256
+        )
+        o = off(18, 1)
+        img[o : o + 2] = b"\0\xff"
+        img[o + 2 : o + 21] = bytes([0x82, 1, 0]) + b"HELLO".ljust(16, b"\xa0")
+        img[off(1, 0) : off(1, 0) + 256] = bytes([1, 5]) + b"A" * 254
+        img[off(1, 5) : off(1, 5) + 5] = bytes([0, 4]) + b"BCD"
+        fs = vfs.open_archive(LOCAL, self.w("x.d64", bytes(img)), None)
+        self.assertEqual([(e.name, e.size) for e in fs.list("/")], [("hello.prg", 257)])
+        self.assertEqual(fs.open("/hello.prg").read(), b"A" * 254 + b"BCD")
+
+    def test_ssh(self):
+        fake = self.w("ssh", '#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done\nshift 2\nexec sh -c "$1"\n')
+        os.chmod(fake, 0o755)
+        old, vfs.SshFS.SSH = vfs.SshFS.SSH, fake
+        try:
+            fs = vfs.SshFS("test", None)
+            fs.connect()
+            data = os.urandom(700000)
+            self.w("src/it's $x", data, 1e9)
+            os.mkdir(self.p("far away"))
+            self.job("copy", LOCAL, [self.p("src")], fs, self.p("far away"))
+            self.assertEqual(self.r("far away/src/it's $x"), data)
+            e = fs.list(self.p("far away/src"))[0]
+            self.assertEqual((e.name, e.size, e.mtime), ("it's $x", 700000, 1e9))
+            self.assertIsNone(fs.stat(self.p("none")))
+            self.job("move", fs, [self.p("far away/src")], LOCAL, self.p("data2"), into=False)
+            self.assertEqual(self.r("data2/it's $x"), data)
+            self.assertEqual(os.listdir(self.p("far away")), [])
+            self.w("target", "old")  # a short read must not touch the target
+            import io
+
+            with self.assertRaises(OSError):
+                fs.put(self.p("target"), io.BytesIO(b"half"), 99, 0, 0o644)
+            self.assertEqual(self.r("target"), b"old")
+            with self.assertRaises(OSError):
+                vfs.SshFS("-oProxyCommand=x", None)
+        finally:
+            vfs.SshFS.SSH = old
+
+
+class Rest(Base):
+    def test_keys(self):
+        def keys(b):
+            p = term.KeyParser()
+            p.feed(b)
+            out = []
+            while (k := p.next(True)) is not None:
+                out.append(k)
+            return out
+
+        for b, want in (
+            (b"\x1b[15~", ["f5"]),
+            (b"\x1b[15;2~", ["s-f5"]),
+            (b"\x1b[1;5P", ["c-f1"]),
+            (b"\x1bOP", ["f1"]),
+            (b"\x1b[18;3~", ["a-f7"]),
+            (b"\x1b", ["esc"]),
+            (b"\x1b5", ["f5"]),
+            (b"\x1bx", ["a-x"]),
+            ("é日".encode(), ["é", "日"]),
+            (b"\x1b\r", ["a-enter"]),
+            (b"\x1b[Z", ["btab"]),
+            (b"\x01\x7f\r\t", ["c-a", "bs", "enter", "tab"]),
+            (b"\x1b[1;2A", ["s-up"]),
+            (b"\x1b\x1b", ["esc", "esc"]),
+            (b"\x1b[[A", ["f1"]),
+            (b"\x1b[13;5u", ["c-enter"]),
+        ):
+            self.assertEqual(keys(b), want)
+        p = term.KeyParser()
+        p.feed(b"\x1b[200~a\r")
+        self.assertIsNone(p.next())
+        p.feed(b"b\x1b[201~")
+        self.assertEqual(p.next().text, "a\nb")
+        p.feed(b"\x1b[<0;5;3M")
+        m = p.next()
+        self.assertEqual((m.kind, m.x, m.y), ("down", 4, 2))
+
+    def test_text(self):
+        self.assertEqual(term.fit("日本語", 5), "日本…")
+        self.assertEqual(term.swidth(term.fit("日本語", 4)), 4)
+        self.assertNotIn("\x1b", term.clean("a\x1b[31m\udcff"))
+        self.assertEqual(sorted(["b10", "b9", "a"], key=natural), ["a", "b9", "b10"])
+
+    def test_editor(self):
+        p = self.w("f", b"one\r\ntwee \xff\r\n")
+        os.chmod(p, 0o640)
+        e = Editor(p)
+        e.key("end")
+        for c in "abc":
+            e.key(c)
+        e.key("enter")
+        e.key("c-z")
+        e.key("c-z")
+        self.assertFalse(e.dirty)
+        self.assertEqual(e.lines[0], "one")
+        e.key("c-r")
+        self.assertEqual(e.lines[0], "oneabc")
+        e.save()
+        self.assertEqual(self.r("f"), b"oneabc\r\ntwee \xff\r\n")
+        self.assertEqual(stat.S_IMODE(os.stat(p).st_mode), 0o640)
+        self.assertFalse(e.dirty)
+        e.key("c-a")
+        e.key("del")
+        self.assertEqual(e.lines, [""])
+        e.key("c-z")
+        self.assertEqual(len(e.lines), 3)
+        self.assertFalse(e.dirty)
+        os.symlink("f", self.p("l"))
+        write_file(self.p("l"), b"through link")
+        self.assertEqual(self.r("f"), b"through link")
+        self.assertTrue(os.path.islink(self.p("l")))
+
+    def test_viewer(self):
+        text = "".join(f"line {i} {'x' * (i % 200)}\n" for i in range(2000))
+        v = viewer.Viewer("t", data=text.encode())
+        v.rect = (0, 0, 20, 80)
+        tops = [0]
+        while (n := v.down(tops[-1])) is not None:
+            tops.append(n)
+        for a, b in zip(tops, tops[1:]):
+            self.assertEqual(v.up(b), a)
+        self.assertIsNone(viewer.basic_list(b"\x01\x08"))
+        prg = b'\x01\x08\x0b\x08\x0a\x00\x99"HI"\x00\x00\x00'
+        self.assertIn('10 PRINT"HI"', viewer.basic_list(prg))
+        for l in viewer.LANGS.values():
+            for s in ('10 rem "x', "if x == 'a': # c", "/* a */ int b = 0x1F;", '"open'):
+                self.assertEqual("".join(t for t, _ in viewer.highlight(s, l)), s)
+
+    def test_rename_mask(self):
+        v = {"mask": "[N]", "find": "", "repl": "", "start": "1", "mode": 0, "re": False, "case": False}
+        f = lambda n, **k: tools.new_names(n, {**v, **k})
+        self.assertEqual(f(["a.b.txt", "c"], mask="[N]-[C].[E]", start="08"), ["a.b-08.txt", "c-09"])
+        self.assertEqual(f(["foto1.JPG"], mask="[N1-2].[E]", mode=1), ["fo.jpg"])
+        self.assertEqual(f(["x_1.t"], mask="[N].[E]", find=r"(\w)_(\d)", repl=r"\2\1", re=True), ["1x.t"])
+
+    def test_panel(self):
+        self.w("d/f1", "123")
+        self.w("d/.h")
+        os.mkdir(self.p("d/m"))
+        p = Panel([Tab(LOCAL, self.p("d"))])
+        p.load()
+        self.assertEqual([e.name for e in p.entries], ["..", "m", "f1"])
+        p.cd(self.p("d/m"))
+        p.up()
+        self.assertEqual(p.entry.name, "m")
+        os.rmdir(self.p("d/m"))
+        p.path = self.p("d/m")
+        p.load()
+        self.assertEqual(p.path, self.p("d"))
+        with self.assertRaises(OSError):
+            p.cd(self.p("missing"))
+        self.assertEqual(p.path, self.p("d"))
+        self.assertEqual(len(p.entries), 2)
+
+
+class Extras(Base):
+    def test_git_marks(self):
+        from qclib import git
+
+        out = " M src/a.py\0?? src/new/\0R  src/to\0src/from\0UU both\0!! src/build/\0 M src/sub/x\0A  src/sub/y\0"
+        self.assertEqual(git.parse(out, "src/"), {"a.py": "M", "new": "+", "to": "M", "build": "·", "sub": "M"})
+        self.assertEqual(git.parse(out, "")["both"], "!")
+        self.assertEqual(git.parse("?? src/\0", "src/deep/"), {None: "+"})
+
+    def test_git_does_not_run_repo_programs(self):
+        import subprocess
+        from qclib import git
+
+        run = lambda *a: subprocess.run(["git", "-C", self.t, *a], check=True, capture_output=True)
+        run("init", "-q")
+        self.w("f", "x")
+        git._read(self.t)
+        self.assertEqual(git.marks(self.t), {"f": "+"})
+        bad = self.w("bad.sh", f"#!/bin/sh\ntouch {self.t}/ran\n")
+        os.chmod(bad, 0o755)
+        run("config", "core.fsmonitor", bad)
+        git._read(self.t)
+        self.assertFalse(os.path.exists(self.p("ran")))
+        run("config", "filter.x.clean", bad)
+        git._read(self.t)
+        self.assertIsNone(git.marks(self.t))
+
+    def test_visits(self):
+        from qclib.visits import Visits
+
+        v = Visits({"/a/project": [9, 0], "/a/project/docs": [1, 0]})
+        v.add("/b/other")
+        self.assertEqual(v.ranked(), ["/b/other", "/a/project", "/a/project/docs"])
+        self.assertEqual(v.find(["proj"]), "/a/project")
+        self.assertEqual(v.find(["proj", "doc"]), "/a/project/docs")
+        self.assertIsNone(v.find(["nothing"]))
+
+    def test_autostart(self):
+        from unittest import mock
+        from qclib import autostart
+
+        with mock.patch.dict(os.environ, {"HOME": self.t, "SHELL": "/bin/bash"}):
+            for before in ("", "alias x=y\n", "no newline"):
+                self.w(".bashrc", before)
+                autostart.enable(True)
+                self.assertTrue(autostart.enabled())
+                autostart.enable(True)
+                self.assertEqual(self.r(".bashrc").decode().count(autostart.BEGIN), 1)
+                autostart.enable(False)
+                self.assertEqual(self.r(".bashrc").decode().strip(), before.strip())
+        with mock.patch.dict(os.environ, {"HOME": self.t, "SHELL": "/bin/fish"}), self.assertRaises(OSError):
+            autostart.enable(True)
+
+    def test_root(self):
+        """The sudo view, with a stand-in for sudo that runs the command as ourselves."""
+        fake = self.w("sudo", '#!/bin/sh\n[ "$2" = -v ] && exit 0\nshift 2\nexec "$@"\n')
+        os.chmod(fake, 0o755)
+        old, vfs.SudoFS.SUDO = vfs.SudoFS.SUDO, fake
+        try:
+            fs = vfs.SudoFS()
+            self.assertTrue(fs.alive())
+            self.w("etc/conf", "old")
+            os.chmod(self.p("etc/conf"), 0o640)
+            os.symlink("conf", self.p("etc/link"))
+            import io
+
+            fs.put(self.p("etc/link"), io.BytesIO(b"new"), 3, 1e9, 0o777)
+            self.assertTrue(os.path.islink(self.p("etc/link")))
+            self.assertEqual((self.r("etc/conf"), os.stat(self.p("etc/conf")).st_mode & 0o777), (b"new", 0o640))
+            self.job("copy", fs, [self.p("etc")], fs, self.p("copy"), into=False)
+            self.assertTrue(os.path.islink(self.p("copy/link")))
+            self.job("move", fs, [self.p("copy")], fs, self.p("moved"), into=False)
+            self.assertEqual((self.r("moved/conf"), os.path.exists(self.p("copy"))), (b"new", False))
+            with self.assertRaises(OSError):
+                fs.clone(self.p("none"), self.p("x"))
+        finally:
+            vfs.SudoFS.SUDO = old
+
+    def test_monitor(self):
+        from qclib import monitor
+
+        self.assertEqual(monitor.endpoint("0100007F:0050"), "127.0.0.1:80")
+        self.assertEqual(monitor.endpoint("00000000000000000000000001000000:0016"), "[::1]:22")
+        self.assertIn(os.getpid(), monitor.processes())
+        self.assertGreater(monitor.cpu_times()["cpu"][1], 0)
+        r = monitor.Rates()
+        r.update({"a": 5})
+        self.assertEqual(r["a"], 0)
+        r.t -= 2
+        r.update({"a": 105})
+        self.assertAlmostEqual(r["a"], 50, delta=1)
+
+
+class Translations(unittest.TestCase):
+    """Every source text must be translated, with the same placeholders."""
+
+    @staticmethod
+    def keys():
+        import ast
+        import glob
+        from qclib import help as h
+        from qclib import commands, defaults, monitor, panel, saver
+
+        out = set()
+        for f in glob.glob(os.path.join(os.path.dirname(term.__file__), "*.py")):
+            with open(f) as g:
+                tree = ast.parse(g.read())
+            for n in ast.walk(tree):
+                if not isinstance(n, ast.Call):
+                    continue
+                name = getattr(n.func, "id", "")
+                if name == "T" and isinstance(n.args[0], ast.Constant):
+                    out.add(n.args[0].value)
+                if name == "fkeys":
+                    for c in ast.walk(n.args[0]):
+                        if isinstance(c, ast.Constant) and isinstance(c.value, str) and c.value != "BASIC":
+                            out.add("~" + c.value)
+        for title, rows in (h.MAIN, h.VIEWER, h.EDITOR):
+            out |= {title} | {r if isinstance(r, str) else r[1] for r in rows}
+        out |= {d for _, d in commands.COMMANDS}
+        out |= {getattr(c, a) for c in (monitor.System, monitor.Network) for a in ("title", "keys")}
+        out |= {n for _, n in panel.SORTS + panel.MODES + saver.KINDS} | set(ops.Job.TITLES.values())
+        out |= {n for n, _ in term.THEMES.values()} | set(re.findall(r"@([^@\n]+)@", defaults.MENU_DEFAULT))
+        return out - {"QUICKCOMMANDER", "Commodore 64"}
+
+    def test_complete(self):
+        import importlib
+        from qclib import i18n
+
+        keys = self.keys()
+        self.assertGreater(len(keys), 350)
+        marks = lambda s: sorted(re.findall(r"\{\d\}", s))
+        for code in i18n.LANGUAGES:
+            if code == "en":
+                continue
+            text = importlib.import_module(f"qclib.lang_{code}").TEXT
+            self.assertEqual(sorted(keys - set(text)), [], f"{code}: missing")
+            self.assertEqual(sorted(set(text) - keys), [], f"{code}: unused")
+            for k, v in text.items():
+                self.assertTrue(v.strip(), f"{code}: {k!r} is empty")
+                self.assertEqual(marks(k), marks(v), f"{code}: {k!r}")
+                self.assertEqual(
+                    (k[:1] == " ", k[-1:] == " "), (v[:1] == " ", v[-1:] == " "), f"{code}: spaces in {k!r}"
+                )
+                if k.startswith("~"):
+                    self.assertLessEqual(term.swidth(v), 8, f"{code}: {k!r} is too wide")
+
+
+if __name__ == "__main__":
+    unittest.main()

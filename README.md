@@ -1,1 +1,104 @@
-# erik-commander
+# QuickCommander (QC)
+
+A two-panel file manager for the terminal, in the spirit of the later Norton
+Commanders, with today's extras. It only needs Python 3.12+; there are no other
+dependencies (`7z` and `ssh` are used when available).
+
+> **Made with AI, open to all.** The code, texts and translations were written by
+> Claude, an AI model by Anthropic, at the request and under the direction of
+> [ErikBosman](https://github.com/ErikBosman). Everyone may read, use, change and share
+> it under the [MIT licence](LICENSE).
+
+![Panels](docs/panels.png)
+
+## Install
+
+```sh
+./install.sh            # into ~/.local/bin, no root needed
+qc                      # start
+./install.sh --remove   # uninstall
+```
+
+**Options › Settings** has a switch to start QC whenever a terminal opens. It adds a
+marked block to `~/.bashrc` or `~/.zshrc`, and removes it when you switch it off.
+
+To stay in the last visited folder after quitting, add this to `~/.bashrc`:
+
+```sh
+eval "$(command qc --shell-init)"
+```
+
+## Features
+
+**Panels** — full, brief, long, info, folder tree and quick view; tabs, filters,
+natural sorting (`9` before `10`), quick search with Alt+letter, favourites,
+mouse support. In a git repository each file shows whether it is modified, new,
+ignored or in conflict. Visited folders are ranked by use: a few letters after Alt+F8,
+or `cd word`, take you back.
+
+**Files** — copy and move with progress, pause and background mode; instant on
+btrfs/xfs thanks to reflinks; an aborted copy leaves the old file intact. F8 uses
+the desktop trash, and Ctrl+Z restores what you deleted in this session.
+
+**Archives as folders** — zip (writable too), tar.*, and through 7z also 7z, rar,
+iso, rpm, deb and more. **C64**: open d64, d71 and d81 images, and read BASIC
+listings of `.prg` files with F3.
+
+**SSH** — browse other computers and copy both ways. The other side needs GNU
+`find` (so Linux).
+
+**Root when needed** — may you not write somewhere? QC offers to go on as root through
+`sudo`; Ctrl+X switches by hand. The panel title turns red, and QC itself never runs
+as root: only the separate commands do.
+
+**System and network** — Ctrl+V shows processor, memory, disks and programs live; Tab
+goes to the network, with speeds, addresses, connections and listening ports.
+
+**Help with commands** — `?` on the command line lists examples of terminal commands,
+`? disk` searches them, and Enter puts one on the command line to complete.
+
+**Tools** — find by name, contents, size and date; compare and synchronize
+folders; multi-rename with preview; file differences; disk usage; duplicate
+files; checksums; split and join; mode, owner and time.
+
+**Viewer and editor** — hex, regex search, text encodings, large files; an editor
+with syntax colours, undo, find and replace, and the system clipboard.
+
+**Screensaver** — starry sky or warp speed, after a number of minutes you
+choose.
+
+![Commodore 64 theme](docs/c64.png)
+![Quick view](docs/quickview.png)
+![System information](docs/system.png)
+![Screensaver](docs/screensaver.png)
+
+## Languages
+
+English is the default. Choose another one with **Options › Language**: Dutch,
+Spanish, French, German, Portuguese, Indonesian, Russian, Chinese, Japanese,
+Hindi or Arabic. Arabic depends on your terminal's support for right-to-left
+text. Translations live in `qclib/lang_xx.py`; corrections are welcome.
+
+## Keys
+
+F1 lists them all; **Ctrl+K** finds every function by name. Does your desktop
+catch a key (KDE takes Alt+F1 and Alt+F2, for example)? Press Esc and then a digit
+(Esc 0 = F10), or use Shift+F1/F2 for the disk list.
+
+## Configuration
+
+In `~/.config/qc`: `menu` (user menu, F2), `assoc` (which program opens which
+file) and `state.json`. Edit the first two from the Options menu.
+
+## Tests
+
+```sh
+python3 -m unittest discover -s tests
+```
+
+## The code
+
+Plain Python without dependencies, meant to be read. Start with the overview in
+[`qclib/__init__.py`](qclib/__init__.py); each module explains at the top what it does and
+why it works that way. `ruff check` and `ruff format` keep the style the same. Bug
+reports, translations and pull requests are welcome.
