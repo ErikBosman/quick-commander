@@ -1,4 +1,4 @@
-"""Copy, move, delete and trash, as background jobs.
+"""Copy, move and delete, as background jobs.
 
 A Job runs in its own thread and never touches the screen, because curses is not made
 for threads. When it needs an answer ("file exists") it puts a question in
@@ -8,121 +8,61 @@ never leaves a half-written file or a damaged old one.
 """
 
 import errno
+import hashlib
 import os
 import posixpath
+import shlex
 import shutil
 import stat
 import tempfile
 import threading
 import time
-from urllib.parse import quote
 
 from .i18n import T
 from .term import commas, fit, fit_mid, human, ui
+from .trashbin import TRASHED, trash
 from .vfs import LOCAL, ShellFS
 from .widgets import Cancelled, Form, ask, modal, prompt
 
 JOBS = []
-TRASHED = []  # stack of lists of (file, info, original)
 CHUNK = 8 << 20
-
-
-# ---------------------------------------------------------------- trash
-
-
-def _trash_dir(path):
-    home = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "Trash")
-    os.makedirs(home, 0o700, exist_ok=True)
-    dev = os.lstat(path).st_dev
-    if dev == os.stat(home).st_dev:
-        return home, None
-    top = os.path.dirname(os.path.abspath(path))
-    while not os.path.ismount(top):
-        top = os.path.dirname(top)
-    t = os.path.join(top, f".Trash-{os.getuid()}")
-    os.makedirs(t, 0o700, exist_ok=True)
-    if os.path.islink(t) or os.stat(t).st_uid != os.getuid():
-        raise OSError(T("unsafe trash folder {0}").format(t))
-    return t, top
-
-
-def trash(path):
-    """Move to the (KDE/GNOME) trash following the freedesktop specification."""
-    path = os.path.abspath(path)
-    t, top = _trash_dir(path)
-    os.makedirs(t + "/files", 0o700, exist_ok=True)
-    os.makedirs(t + "/info", 0o700, exist_ok=True)
-    base, n = os.path.basename(path), 1
-    while True:
-        name = base if n == 1 else f"{base}.{n}"
-        info, dst = f"{t}/info/{name}.trashinfo", f"{t}/files/{name}"
-        n += 1
-        if os.path.lexists(dst):
-            continue
-        try:
-            fd = os.open(info, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            break
-        except FileExistsError:
-            continue
-    try:
-        with os.fdopen(fd, "wb") as f:
-            p = os.path.relpath(path, top) if top else path
-            f.write(
-                f"[Trash Info]\nPath={quote(os.fsencode(p))}\n"
-                f"DeletionDate={time.strftime('%Y-%m-%dT%H:%M:%S')}\n".encode()
-            )
-        os.rename(path, dst)
-    except OSError:
-        os.unlink(info)
-        raise
-    return dst, info, path
-
-
-def undo_trash():
-    """Restore the last batch from the trash. (count, errors)"""
-    if not TRASHED:
-        return 0, [T("There is nothing to restore.")]
-    n, errs, left = 0, [], []
-    for item in TRASHED.pop():
-        dst, info, orig = item
-        try:
-            if os.path.lexists(orig):
-                raise OSError(T("{0} exists again").format(orig))
-            os.makedirs(os.path.dirname(orig), exist_ok=True)
-            os.rename(dst, orig)
-            os.unlink(info)
-            n += 1
-        except OSError as e:
-            errs.append(str(e))
-            left.append(item)
-    if left:
-        TRASHED.append(left)
-    return n, errs
 
 
 # ---------------------------------------------------------------- job
 
 
-class _Reader:
-    """Counts the bytes read and allows pausing and aborting."""
+def _uncache(f):
+    """Out of memory with a new file, so that the disk or USB stick itself is read."""
+    os.fsync(f.fileno())
+    os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
 
-    def __init__(self, f, job):
-        self.f, self.job = f, job
+
+class _Reader:
+    """Counts the bytes read, allows pausing and aborting, and can keep a checksum."""
+
+    def __init__(self, f, job, sum=None):
+        self.f, self.job, self.sum = f, job, sum
 
     def read(self, n=-1):
         self.job.check()
         b = self.f.read(n)
         self.job.advance(len(b))
+        if self.sum:
+            self.sum.update(b)
         return b
 
 
 class Job(threading.Thread):
     """kind: copy, move, trash, delete or sync."""
 
-    def __init__(self, kind, sfs, sources, dfs=None, dst="", follow=False, into=True, pairs=(), overwrite=None):
+    def __init__(
+        self, kind, sfs, sources, dfs=None, dst="", follow=False, into=True, pairs=(), overwrite=None, verify=False
+    ):
         super().__init__(daemon=True)
         self.kind, self.sfs, self.sources, self.dfs, self.dst = kind, sfs, sources, dfs, dst
         self.follow, self.into, self.pairs = follow, into, pairs
+        self.verify, self.checked = verify, 0
+        self.passes = 2 if verify else 1  # checking reads every byte a second time
         self.total = self.files = self.done = self.fdone = 0
         self.cur, self.csize, self.cdone = "", 0, 0
         self.paused = self.cancel = self.scanning = False
@@ -284,7 +224,7 @@ class Job(threading.Thread):
                     pass
             else:
                 self.files += 1
-                self.total += 0 if e.islink and not self.follow else e.size
+                self.total += 0 if e.islink and not self.follow else e.size * self.passes
 
         for p in paths:
             self.cur = p
@@ -347,6 +287,7 @@ class Job(threading.Thread):
             if not t:
                 if sfs is dfs and isinstance(dfs, ShellFS) and not self.follow:
                     dfs.clone(s, d)  # one command for the whole tree
+                    self.verify_clone(dfs, s, d)
                     return
                 dfs.mkdir(d)
             ok = True
@@ -364,7 +305,7 @@ class Job(threading.Thread):
             d = self.conflict(sfs, s, e, dfs, d, t)
             if d is None:
                 self.skipped += 1
-                self.done += 0 if aslink else e.size
+                self.done += 0 if aslink else e.size * self.passes
                 self.fdone += 1
                 return False
             if isinstance(d, tuple):  # append
@@ -373,7 +314,7 @@ class Job(threading.Thread):
                     os.unlink(s)
                 self.fdone += 1
                 return
-        self.csize = 0 if aslink else e.size
+        self.csize = 0 if aslink else e.size * self.passes
         if move and both:
             try:
                 os.rename(s, d)
@@ -385,6 +326,7 @@ class Job(threading.Thread):
                     raise
         if sfs is dfs and isinstance(dfs, ShellFS) and not self.follow:
             dfs.clone(s, d)
+            self.verify_clone(dfs, s, d)
             self.advance(self.csize)
             self.fdone += 1
             return
@@ -402,7 +344,10 @@ class Job(threading.Thread):
             if sfs.local and not stat.S_ISREG(os.stat(s).st_mode):
                 raise OSError(T("special file (device, pipe or socket)"))
             with sfs.open(s) as f:
-                dfs.put(d, _Reader(f, self), e.size, e.mtime, e.mode)
+                r = _Reader(f, self, hashlib.sha256() if self.verify else None)
+                dfs.put(d, r, e.size, e.mtime, e.mode)
+            if self.verify:
+                self.verify_put(dfs, d, r.sum)
         if move:
             os.unlink(s)
         self.fdone += 1
@@ -474,12 +419,53 @@ class Job(threading.Thread):
             if os.geteuid() == 0:
                 os.chown(tmp, st.st_uid, st.st_gid)
                 os.chmod(tmp, stat.S_IMODE(st.st_mode))
+            if self.verify:
+                self.verify_local(fs, tmp)
             os.replace(tmp, d)
             tmp = None
         finally:
             os.close(fs)
             if tmp and os.path.lexists(tmp):
                 os.unlink(tmp)
+
+    # ---- checking a copy (verify)
+    def compare(self, same):
+        if not same:
+            raise OSError(T("the copy differs from the source"))
+        self.checked += 1
+
+    def verify_local(self, fs, tmp):
+        """Compare byte by byte, before the copy takes its place: a bad one never replaces anything."""
+        self.cur = T("checking {0}").format(self.cur)
+        with open(tmp, "rb") as r:
+            _uncache(r)
+            os.lseek(fs, 0, os.SEEK_SET)
+            a, b = _Reader(os.fdopen(os.dup(fs), "rb"), self), r
+            with a.f:
+                while True:
+                    x = a.read(1 << 20)
+                    if x != b.read(1 << 20):
+                        self.compare(False)
+                    if not x:
+                        return self.compare(True)
+
+    def verify_put(self, dfs, d, want):
+        """Read the copy back from the archive or other computer; the source was summed while copying."""
+        self.cur = T("checking {0}").format(d)
+        with dfs.open(d) as f:
+            if dfs.local:
+                _uncache(f)
+            r = _Reader(f, self, hashlib.sha256())
+            while r.read(1 << 20):
+                pass
+        self.compare(r.sum.digest() == want.digest())
+
+    def verify_clone(self, dfs, s, d):
+        """A copy made by the other side itself is also compared there."""
+        if self.verify:
+            self.cur = T("checking {0}").format(d)
+            out = dfs.run(f"diff -rq --no-dereference -- {shlex.quote(s)} {shlex.quote(d)} || [ $? = 1 ]")
+            self.compare(not out.strip())
 
     # ---- display
     def stats(self):

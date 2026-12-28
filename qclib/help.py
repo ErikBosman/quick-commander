@@ -57,6 +57,7 @@ MAIN = (
         ("Ctrl+A", "Attributes: mode, owner, time"),
         ("Ctrl+N", "Rename several files"),
         ("Ctrl+Z", "Restore from trash"),
+        ("Alt+Del", "Trash: look, restore or empty"),
         ("Ctrl+B", "Background tasks"),
         ("Ctrl+X", "Root mode on/off"),
         ("Ctrl+V", "System information"),

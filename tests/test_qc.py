@@ -1,5 +1,8 @@
 """python3 -m unittest discover -s tests"""
 
+import errno
+import itertools
+import math
 import os
 import re
 import shutil
@@ -11,9 +14,10 @@ import tempfile
 import time
 import unittest
 import zipfile
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from qclib import ops, term, tools, vfs, viewer  # noqa: E402
+from qclib import ops, term, tools, trashbin, vfs, viewer, widgets  # noqa: E402
 from qclib.editor import Editor, write_file  # noqa: E402
 from qclib.panel import Panel, Tab, natural  # noqa: E402
 from qclib.vfs import LOCAL  # noqa: E402
@@ -24,7 +28,7 @@ class Base(unittest.TestCase):
         self.t = os.path.realpath(tempfile.mkdtemp(prefix="qc-t-"))
         self.addCleanup(shutil.rmtree, self.t, True)
         os.environ["XDG_DATA_HOME"] = self.p("data")
-        ops.TRASHED.clear()
+        trashbin.TRASHED.clear()
 
     def p(self, *a):
         return os.path.join(self.t, *a)
@@ -150,9 +154,63 @@ class Copy(Base):
         self.assertFalse(os.path.exists(self.p("a é")))
         info = self.r("data/Trash/info/a é.trashinfo").decode()
         self.assertIn("Path=" + self.t + "/a%20%C3%A9\n", info)
-        self.assertEqual(ops.undo_trash(), (2, []))
+        self.assertEqual(trashbin.undo_trash(), (2, []))
         self.assertEqual((self.r("a é/f"), self.r("b/a é")), (b"1", b"2"))
         self.assertEqual(os.listdir(self.p("data/Trash/info")), [])
+
+    def test_trash_contents(self):
+        for n in ("a é", "map/x", "stay"):
+            self.w(n, n)
+        self.job("trash", LOCAL, [self.p("a é"), self.p("map"), self.p("stay")])
+        here = lambda: {os.path.basename(i[4]): i for i in trashbin.contents() if i[4].startswith(self.t)}
+        self.assertEqual(set(here()), {"a é", "map", "stay"})
+        self.assertIsNone(here()["map"][1])
+        self.w("a é", "other")
+        with self.assertRaises(OSError):
+            trashbin.restore(here()["a é"], self.p("a é"))
+        trashbin.restore(here()["a é"], self.p("again"))
+        self.assertEqual((self.r("again"), self.r("a é")), ("a é".encode(), b"other"))
+        self.assertEqual(trashbin.erase([here()["map"]], widgets.Task()), [])
+        self.assertEqual(set(here()), {"stay"})
+        self.assertEqual(trashbin.undo_trash(), (1, []))  # only what is still there
+        self.assertEqual(self.r("stay"), b"stay")
+
+    def test_trash_foreign_disk(self):
+        """A path that leads out of its own disk is ignored."""
+        t = self.p("disk/.Trash-1")
+        self.w("disk/.Trash-1/files/ok")
+        self.w("disk/.Trash-1/files/bad")
+        self.w("disk/.Trash-1/info/ok.trashinfo", "[Trash Info]\nPath=sub/ok\nDeletionDate=2026-01-02T03:04:05\n")
+        self.w("disk/.Trash-1/info/bad.trashinfo", "[Trash Info]\nPath=../../bashrc\n")
+        with mock.patch.object(trashbin, "_all", lambda: [(t, self.p("disk"))]):
+            self.assertEqual([(i[0], i[4]) for i in trashbin.contents()], [("2026-01-02 03:04", self.p("disk/sub/ok"))])
+
+    def test_verify(self):
+        self.w("a/x", os.urandom(3 << 20))
+        self.w("a/e", "")
+        os.symlink("x", self.p("a/l"))
+        os.mkdir(self.p("b"))
+        j = self.job("copy", LOCAL, [self.p("a")], LOCAL, self.p("b"), verify=True)
+        self.assertEqual((j.checked, j.done), (2, j.total))
+        # A damaged copy is reported and does not replace the old file.
+        self.w("c/x", "old")
+        with mock.patch.object(os, "copy_file_range", side_effect=OSError(errno.EXDEV, "")):
+            with mock.patch.object(os, "write", lambda fd, v: len(v)):
+                j = self.job("copy", LOCAL, [self.p("a/x")], LOCAL, self.p("c"), verify=True, answers=["over", "skip"])
+        self.assertEqual((j.checked, j.skipped, self.r("c/x")), (0, 1, b"old"))
+
+    def test_verify_archive(self):
+        self.w("a/x", "new")
+        with zipfile.ZipFile(self.p("z.zip"), "w") as z:
+            z.writestr("x", "old")
+        fs = vfs.ZipFS(self.p("z.zip"), None)
+        j = self.job("copy", LOCAL, [self.p("a/x")], fs, "/", verify=True, answers=["over"])
+        self.assertEqual((j.checked, zipfile.ZipFile(self.p("z.zip")).read("x")), (1, b"new"))
+        os.mkdir(self.p("out"))
+        self.assertEqual(self.job("copy", fs, ["/x"], LOCAL, self.p("out"), verify=True).checked, 1)
+        with mock.patch.object(type(LOCAL), "open", lambda s, p: open(self.w("bad", "bad"), "rb")):
+            j = self.job("copy", fs, ["/x"], LOCAL, self.p("a"), verify=True, answers=["over", "skip"])
+        self.assertEqual((j.checked, j.skipped), (0, 1))
 
     def test_sync_job(self):
         self.w("a/d/n", "1")
@@ -168,7 +226,7 @@ class Copy(Base):
         )
         self.assertEqual((self.r("b/d/n"), self.r("b/f")), (b"1", b"new"))
         self.assertFalse(os.path.exists(self.p("b/gone")))
-        self.assertEqual(ops.undo_trash()[0], 1)
+        self.assertEqual(trashbin.undo_trash()[0], 1)
 
 
 class Archives(Base):
@@ -456,6 +514,8 @@ class Extras(Base):
             self.assertEqual((self.r("etc/conf"), os.stat(self.p("etc/conf")).st_mode & 0o777), (b"new", 0o640))
             self.job("copy", fs, [self.p("etc")], fs, self.p("copy"), into=False)
             self.assertTrue(os.path.islink(self.p("copy/link")))
+            j = self.job("copy", fs, [self.p("etc")], fs, self.p("checked"), into=False, verify=True)
+            self.assertEqual((j.checked, j.skipped), (1, 0))
             self.job("move", fs, [self.p("copy")], fs, self.p("moved"), into=False)
             self.assertEqual((self.r("moved/conf"), os.path.exists(self.p("copy"))), (b"new", False))
             with self.assertRaises(OSError):
@@ -476,6 +536,55 @@ class Extras(Base):
         r.t -= 2
         r.update({"a": 105})
         self.assertAlmostEqual(r["a"], 50, delta=1)
+
+
+def rgb(n):
+    """A colour number of the terminal as linear light, 0 to 1."""
+    c = [8 + 10 * (n - 232)] * 3 if n > 231 else [(0, 95, 135, 175, 215, 255)[(n - 16) // d % 6] for d in (36, 6, 1)]
+    return [(v / 255 / 12.92) if v < 11 else ((v / 255 + 0.055) / 1.055) ** 2.4 for v in c]
+
+
+class Themes(unittest.TestCase):
+    # What people see: Machado, Oliveira and Fernandes (2009), full strength.
+    SIGHT = {
+        "protan": ((0.152286, 1.052583, -0.204868), (0.114503, 0.786281, 0.099216), (-0.003882, -0.048116, 1.051998)),
+        "deutan": ((0.367322, 0.860646, -0.227968), (0.280085, 0.672501, 0.047413), (-0.011820, 0.042940, 0.968881)),
+        "tritan": ((1.255528, -0.076749, -0.178779), (-0.078411, 0.930809, 0.147602), (0.004733, 0.691367, 0.303900)),
+    }
+
+    @staticmethod
+    def light(name):
+        return sum(a * b for a, b in zip((0.2126, 0.7152, 0.0722), rgb(term.COL[name][0])))
+
+    def test_readable(self):
+        """Contrast as in the WCAG: at least 4.5, and 7 (AAA) for high contrast."""
+        for name in ("contrast", "cb-rg", "cb-by", "light", "green", "amber"):
+            theme = term.THEMES[name][1]
+            self.assertEqual(set(theme), set(term.NORTON), name)
+            for k, (f, b) in theme.items():
+                if k not in ("shadow", "track"):  # no text
+                    hi, lo = sorted((self.light(f), self.light(b)), reverse=True)
+                    self.assertGreaterEqual((hi + 0.05) / (lo + 0.05), 7 if name == "contrast" else 4.5, (name, k))
+
+    def seen(self, name, kind):
+        """CIELAB coordinates of a colour as someone with this kind of sight sees it."""
+        c = [min(1, max(0, sum(a * b for a, b in zip(row, rgb(term.COL[name][0]))))) for row in self.SIGHT[kind]]
+        m = ((0.4339, 0.3762, 0.1899), (0.2126, 0.7152, 0.0722), (0.0177, 0.1095, 0.8729))
+        x, y, z = (
+            v ** (1 / 3) if v > 0.008856 else 7.787 * v + 16 / 116
+            for v in (sum(a * b for a, b in zip(row, c)) for row in m)
+        )
+        return 116 * y - 16, 500 * (x - y), 200 * (y - z)
+
+    def test_colour_blind(self):
+        """Colours with a different meaning stay clearly different."""
+        for theme, kinds in (("cb-rg", ("protan", "deutan")), ("cb-by", ("tritan",))):
+            t = term.THEMES[theme][1]
+            for group in (("low", "mid", "high"), ("sel", "exec", "bad", "dim"), ("add", "del", "text")):
+                for a, b in itertools.combinations(group, 2):
+                    for kind in kinds:
+                        d = math.dist(self.seen(t[a][0], kind), self.seen(t[b][0], kind))
+                        self.assertGreater(d, 20, (theme, kind, a, b))
 
 
 class Translations(unittest.TestCase):

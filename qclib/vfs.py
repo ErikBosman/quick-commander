@@ -317,7 +317,7 @@ class ZipFS(Tree):
                 self.add(i.filename, Entry("", i.file_size, mt, mode, i.is_dir(), raw=i.filename))
 
     def read(self, e):
-        z = zipfile.ZipFile(self.file)
+        z = zipfile.ZipFile(self.work or self.file)
         try:
             return z.open(e.raw)
         except RuntimeError as x:  # encrypted

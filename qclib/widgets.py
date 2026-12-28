@@ -412,7 +412,7 @@ class Cancelled(Exception):
 
 
 class Task:
-    """What a background task sees: a text to update and check(), which stops it after Esc."""
+    """What a background task sees: status() shows a text, and stops the task after Esc."""
 
     def __init__(self):
         self.text, self.cancel = "", False

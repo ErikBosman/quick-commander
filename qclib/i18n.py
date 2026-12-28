@@ -14,16 +14,28 @@ LANGUAGES = {
     "es": "Español",
     "fr": "Français",
     "de": "Deutsch",
+    "it": "Italiano",
     "pt": "Português",
+    "pl": "Polski",
+    "tr": "Türkçe",
     "id": "Bahasa Indonesia",
+    "vi": "Tiếng Việt",
     "ru": "Русский",
+    "uk": "Українська",
     "zh": "中文",
     "ja": "日本語",
+    "ko": "한국어",
     "hi": "हिन्दी",
     "ar": "العربية",
 }
-THOUSANDS = {"en": ",", "zh": ",", "ja": ",", "hi": ",", "ar": ",", "fr": " ", "ru": " "}
-DATES = {"en": "%Y-%m-%d", "nl": "%d-%m-%Y", "de": "%d.%m.%Y", "ru": "%d.%m.%Y", "zh": "%Y/%m/%d", "ja": "%Y/%m/%d"}
+# How each language writes numbers and dates; the rest use 1.000 and 31/12/2026.
+THOUSANDS = dict.fromkeys(("en", "zh", "ja", "ko", "hi", "ar"), ",") | dict.fromkeys(("fr", "pl", "ru", "uk"), " ")
+DATES = {
+    **dict.fromkeys(("en", "ko"), "%Y-%m-%d"),
+    **dict.fromkeys(("zh", "ja"), "%Y/%m/%d"),
+    **dict.fromkeys(("de", "pl", "tr", "ru", "uk"), "%d.%m.%Y"),
+    "nl": "%d-%m-%Y",
+}
 _state = {"lang": "en", "text": {}}
 
 

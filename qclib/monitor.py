@@ -18,7 +18,7 @@ import time
 from collections import deque
 
 from .i18n import T
-from .term import THEMES, Mouse, clean, cut, fit, fit_mid, human, swidth, ui
+from .term import Mouse, clean, cut, fit, fit_mid, human, swidth, ui
 from .tools import mounts
 from .vfs import LOCAL
 from .widgets import ask, error, modal
@@ -196,15 +196,9 @@ def connections():
 # ---------------------------------------------------------------- drawing
 
 
-def colour(name):
-    """Attribute for a colour on the background of the current theme."""
-    fg, bg = THEMES[ui.theme][1]["panel"]
-    return ui._attr(fg if ui.theme == "mono" else name, bg)
-
-
 def heat(f):
-    """Green, yellow or red for a fraction of 0 to 1."""
-    return colour("lgreen" if f < 0.5 else "yellow" if f < 0.8 else "lred")
+    """Colour of the theme for a fraction of 0 to 1: quiet, busy or nearly full."""
+    return ui.styles["low" if f < 0.5 else "mid" if f < 0.8 else "high"]
 
 
 def paint(y, x, s, attr):
@@ -232,7 +226,7 @@ def graph(y, x, h, w, values, top, attr=None):
 def meter(y, x, w, f):
     n = round(min(1, max(0, f)) * w)
     for i in range(w):
-        paint(y, x + i, "■", heat(i / w) if i < n else colour("steel"))
+        paint(y, x + i, "■", heat(i / w) if i < n else ui.styles["track"])
 
 
 class Screen:
@@ -287,7 +281,7 @@ class System(Screen):
     """Processor, memory, disks and programs."""
 
     title = "System information"
-    keys = "Tab network   C processor   M memory   N name   P pid   Del stop program   F10 close"
+    keys = "Tab network   Del stop program   F10 close"
 
     def __init__(self):
         super().__init__()
@@ -431,7 +425,7 @@ class Network(Screen):
     """Connections of this computer: speed, addresses and who uses them."""
 
     title = "Network overview"
-    keys = "Tab system   ←/→ connection   ↑/↓ scroll   F10 close"
+    keys = "Tab system   ←/→ connection   F10 close"
 
     def __init__(self):
         super().__init__()
@@ -504,8 +498,8 @@ class Network(Screen):
         y, gh = n + 4, max(5, h // 4)
         if self.sel:
             half = w // 2
-            self.draw_speed(y, 0, gh, half, "d", "↓", "lgreen")
-            self.draw_speed(y, half, gh, w - half, "u", "↑", "lmagenta")
+            self.draw_speed(y, 0, gh, half, "d", "↓", "exec")
+            self.draw_speed(y, half, gh, w - half, "u", "↑", "arch")
         self.draw_connections(y + gh, 0, h + 1 - y - gh, w)
 
     def draw_speed(self, y, x, h, w, way, arrow, name):
@@ -514,7 +508,7 @@ class Network(Screen):
         self.box(y, x, h, w, f"{self.sel} {arrow} {human(v[-1])}/s")
         t = f" max {human(top)}/s "
         ui.put(y, x + w - len(t) - 2, t, "frame")
-        graph(y + 1, x + 1, h - 2, w - 2, v, top, colour(name))
+        graph(y + 1, x + 1, h - 2, w - 2, v, top, ui.styles[name])
 
     def draw_connections(self, y, x, h, w):
         self.box(y, x, h, w, f"{T('Open connections and listening ports')} ({len(self.conns)})")

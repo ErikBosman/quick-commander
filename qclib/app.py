@@ -17,7 +17,7 @@ import termios
 import time
 import tty
 
-from . import __version__, autostart, commands, git, i18n, monitor, ops, saver, tools, vfs
+from . import __version__, autostart, commands, git, i18n, monitor, ops, saver, tools, trashbin, vfs
 from .defaults import ASSOC_DEFAULT, MENU_DEFAULT, SHELL_INIT, USAGE
 from .editor import Editor, write_file
 from .help import show as show_help
@@ -309,6 +309,8 @@ class App:
         self.reload()
         if j.error:
             error(j.error, j.title)
+        elif j.checked:
+            message(j.title, T("Checked and identical to the source: {0}").format(j.checked))
 
     def start(self, job):
         ops.start(job)
@@ -742,6 +744,8 @@ class App:
         items = [("input", "to", question, default, None if here else "dest")]
         if not move:
             items.append(("check", "follow", T("Follow links (copy contents)"), False))
+        if not (move and here):
+            items.append(("check", "verify", T("Check afterwards (compare with the source)"), False))
         v = form(T("Rename") if move and here else verb, items, width=70)
         if not v or not v["to"].strip():
             return
@@ -781,7 +785,8 @@ class App:
                 return error(T("That name already exists."))
             dfs.rename(paths[0], dst)
             return self.reload(posixpath.basename(dst))
-        self.start(ops.Job("move" if move else "copy", c.fs, paths, dfs, dst, v.get("follow", False), into))
+        kind, follow, verify = "move" if move else "copy", v.get("follow", False), v.get("verify", False)
+        self.start(ops.Job(kind, c.fs, paths, dfs, dst, follow, into, verify=verify))
         if here:
             self.cur.goto(posixpath.basename(dst))
 
@@ -841,12 +846,16 @@ class App:
             c.goto(focus)
 
     def undo(self):
-        n, errs = ops.undo_trash()
+        n, errs = trashbin.undo_trash()
         self.reload()
         if errs:
             error("\n".join(errs), T("Restore"))
         else:
             message(T("Restore"), T("{0} item(s) restored from the trash.").format(n))
+
+    def trash_screen(self):
+        trashbin.show()
+        self.reload()
 
     def dirsize(self, es):
         c = self.cur
@@ -1014,10 +1023,8 @@ class App:
         for h in self.hot:
             rows.append(f"★ {h}")
             dest.append(h)
-        trash = os.path.join(os.environ.get("XDG_DATA_HOME") or home + "/.local/share", "Trash/files")
-        if os.path.isdir(trash):
-            rows.append(T("Trash"))
-            dest.append(trash)
+        rows.append(T("Trash"))
+        dest.append(self.trash_screen)
         rows.append(T("SSH connection…"))
         dest.append(None)
         j, _ = choose(T("Go to"), rows)
@@ -1025,6 +1032,8 @@ class App:
             return
         if dest[j] is None:
             return self.ssh(p)
+        if callable(dest[j]):
+            return dest[j]()
         self.cd(dest[j], LOCAL, panel=p)
 
     def ssh(self, p=None):
@@ -1257,11 +1266,22 @@ class App:
     def language(self):
         codes = list(LANGUAGES)
         i, _ = choose(T("Language"), list(LANGUAGES.values()), codes.index(i18n.current()))
-        if i is not None:
-            self.cfg["lang"] = codes[i]
-            i18n.use(codes[i])
-            self.menus_cache = self.menus()
-            self.save()
+        old = i18n.current()
+        if i is None or codes[i] == old:
+            return
+        if ask(T("Language"), T("Switch to {0}?").format(LANGUAGES[codes[i]])) != 0:
+            return
+        # The way back is in the old language, for anyone who cannot read the new one; so is Esc.
+        back = T("Back to {0}").format(LANGUAGES[old])
+        self.use_language(codes[i])
+        if choose(T("Language"), [T("Keep this language"), back])[0] != 0:
+            self.use_language(old)
+        self.save()
+
+    def use_language(self, code):
+        self.cfg["lang"] = code
+        i18n.use(code)
+        self.menus_cache = self.menus()
 
     def saver_opts(self):
         kinds = [k for k, _ in saver.KINDS]
@@ -1439,6 +1459,7 @@ class App:
                     (T("Delete"), "F8", self.delete),
                     (T("Delete permanently"), "Shift+F8", lambda: self.delete(True)),
                     (T("Restore from trash"), "Ctrl+Z", self.undo),
+                    (T("Trash") + "…", "Alt+Del", self.trash_screen),
                     None,
                     (T("Pack…"), "Alt+F5", self.pack),
                     (T("Unpack…"), "Alt+F6", self.unpack),
@@ -1601,6 +1622,7 @@ class App:
             "c-a": self.attrs,
             "c-n": self.tool(tools.multi_rename),
             "c-z": self.undo,
+            "a-del": self.trash_screen,
             "c-s": self.quicksearch,
             "c-e": self.same_dir,
             "c-g": self.subshell,

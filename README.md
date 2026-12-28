@@ -38,7 +38,9 @@ or `cd word`, take you back.
 
 **Files** — copy and move with progress, pause and background mode; instant on
 btrfs/xfs thanks to reflinks; an aborted copy leaves the old file intact. F8 uses
-the desktop trash, and Ctrl+Z restores what you deleted in this session.
+the desktop trash, Ctrl+Z restores what you deleted in this session, and Alt+Del shows
+the whole trash, to restore, delete or empty. Copies can be checked afterwards: QC reads
+them back and compares them with the source.
 
 **Archives as folders** — zip (writable too), tar.*, and through 7z also 7z, rar,
 iso, rpm, deb and more. **C64**: open d64, d71 and d81 images, and read BASIC
@@ -52,7 +54,8 @@ listings of `.prg` files with F3.
 as root: only the separate commands do.
 
 **System and network** — Ctrl+V shows processor, memory, disks and programs live; Tab
-goes to the network, with speeds, addresses, connections and listening ports.
+goes to the network, with speeds, addresses, connections and listening ports. C, M, N
+and P sort the programs by processor, memory, name or number.
 
 **Help with commands** — `?` on the command line lists examples of terminal commands,
 `? disk` searches them, and Enter puts one on the command line to complete.
@@ -72,11 +75,18 @@ choose.
 ![System information](docs/system.png)
 ![Screensaver](docs/screensaver.png)
 
+## Themes
+
+**Options › Colour theme**: Norton blue, night, light, Commodore 64, black and white, a
+green or amber monitor, high contrast on black, and two for colour-blind people:
+red-green (blue against orange) and blue-yellow (blue-green against red). The tests
+calculate the contrast and simulate what a colour-blind person sees.
+
 ## Languages
 
 English is the default. Choose another one with **Options › Language**: Dutch,
-Spanish, French, German, Portuguese, Indonesian, Russian, Chinese, Japanese,
-Hindi or Arabic. Arabic depends on your terminal's support for right-to-left
+Spanish, French, German, Italian, Portuguese, Polish, Turkish, Indonesian,
+Vietnamese, Russian, Ukrainian, Chinese, Japanese, Korean, Hindi or Arabic. Arabic depends on your terminal's support for right-to-left
 text. Translations live in `qclib/lang_xx.py`; corrections are welcome.
 
 ## Keys

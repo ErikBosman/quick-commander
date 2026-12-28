@@ -357,6 +357,35 @@ COL = {
     "c64bg": (61, 4, 0),
     "c64fg": (147, 6, 1),
     "c64hi": (189, 7, 1),
+    # high contrast and colour-blind themes
+    "vyellow": (226, 3, 1),
+    "vcyan": (51, 6, 1),
+    "vgreen": (46, 2, 1),
+    "ash": (246, 7, 0),
+    "sky": (117, 6, 1),
+    "azure": (33, 4, 1),
+    "vermilion": (208, 1, 1),
+    "mauve": (175, 5, 1),
+    "sand": (223, 7, 1),
+    "teal": (44, 6, 0),
+    "coral": (203, 1, 1),
+    "pink": (218, 5, 1),
+    "sage": (109, 4, 1),
+    # light theme
+    "paper": (255, 7, 1),
+    "navy": (25, 4, 0),
+    "pine": (22, 2, 0),
+    "petrol": (23, 6, 0),
+    "bronze": (94, 3, 0),
+    "plum": (54, 5, 0),
+    "mist": (195, 7, 0),
+    # old monitors
+    "phos": (77, 2, 1),
+    "phos.lo": (34, 2, 0),
+    "phos.hi": (157, 7, 1),
+    "amber": (214, 3, 1),
+    "amber.lo": (172, 3, 0),
+    "amber.hi": (229, 7, 1),
 }
 
 NORTON = {
@@ -403,6 +432,11 @@ NORTON = {
     "num": ("lmagenta", "blue"),
     "add": ("lgreen", "blue"),
     "del": ("lred", "blue"),
+    # bars and graphs of the monitor: quiet, busy, nearly full, and the empty part
+    "low": ("lgreen", "blue"),
+    "mid": ("yellow", "blue"),
+    "high": ("lred", "blue"),
+    "track": ("steel", "blue"),
 }
 
 
@@ -419,6 +453,35 @@ def _recolor(bg, fg, dim, on_bg, on_fg="black", bar=None):
     return t
 
 
+def _black(fg, dim, accent, **more):
+    """A theme on black: dialogs are black too, and everything chosen is black on the accent."""
+    t = {}
+    for k, (f, b) in NORTON.items():
+        if b == "cyan":
+            t[k] = ("black", accent)
+        elif b == "black":
+            t[k] = (f, b)
+        else:
+            t[k] = ({"lcyan": fg, "cyan": dim, "dgrey": dim, "black": fg}.get(f, f), "black")
+    more = {k.replace("_", "."): v for k, v in more.items()}
+    return t | {k: v if isinstance(v, tuple) else (v, "black") for k, v in more.items()}
+
+
+def _monitor(name):
+    """A screen with one colour in three strengths."""
+    fg, lo, hi = name, name + ".lo", name + ".hi"
+    t = _black(fg, lo, fg, dlg_t=hi, dlg_in=(hi, "night2"), curoff=(hi, "dgrey"), cursel=("black", hi))
+    for k in ("sel", "dir", "head", "bad", "kw", "del", "high", "menu.on"):
+        t[k] = (hi, "black")
+    for k in ("exec", "arch", "media", "src", "str", "num", "add", "mid", "cmd", "fnum"):
+        t[k] = (fg, "black")
+    t |= {"low": (lo, "black"), "track": ("night2", "black"), "menu.dim": ("night2", fg), "hit": ("black", hi)}
+    return t | {"err": ("black", hi), "err.t": ("black", hi), "err.on": (hi, "black"), "link": (lo, "black")}
+
+
+# The tests check that every new theme is readable, and that the colour-blind ones keep
+# their meaning in a simulation. No theme relies on colour alone: selected files also have
+# a √, git marks are different characters, and root mode says "root:" in the title.
 THEMES = {
     "norton": ("Norton blue", NORTON),
     "night": (
@@ -450,8 +513,133 @@ THEMES = {
             "cursel": ("red", "grey"),
             "dlg.on": ("white", "black"),
             "curoff": ("white", "dgrey"),
+            **dict.fromkeys(("low", "mid", "high"), ("grey", "black")),
+            "track": ("dgrey", "black"),
         },
     ),
+    "contrast": (
+        "High contrast, black",
+        _black(
+            "white",
+            "white",
+            "vyellow",
+            head="vyellow",
+            sel="vyellow",
+            cursel=("black", "vcyan"),
+            curoff=("white", "dgrey"),
+            exec="vgreen",
+            link="vcyan",
+            cmd="white",
+            fnum="white",
+            menu=("black", "white"),
+            menu_dim=("dgrey", "white"),
+            dlg_t="vyellow",
+            dlg_in=("black", "white"),
+            dlg_insel=("white", "blue"),
+            err=("white", "red"),
+            err_t=("white", "red"),
+            err_on=("black", "vyellow"),
+            hit=("black", "vyellow"),
+            low="white",
+            mid="vyellow",
+            track="dgrey",
+        ),
+    ),
+    # Red and green look alike with the most common kinds, so blue against orange.
+    "cb-rg": (
+        "Colour-blind: red-green",
+        _black(
+            "slate",
+            "ash",
+            "sky",
+            cursel=("black", "yellow"),
+            curoff=("white", "dgrey"),
+            exec="sky",
+            bad="vermilion",
+            arch="mauve",
+            media="sand",
+            src="azure",
+            dlg_t="yellow",
+            dlg_in=("white", "night2"),
+            err=("black", "vermilion"),
+            err_t=("black", "vermilion"),
+            err_on=("vermilion", "black"),
+            hit=("black", "yellow"),
+            str="sky",
+            num="mauve",
+            add="sky",
+            low="azure",
+            high="vermilion",
+            track="dgrey",
+            **{"del": "vermilion"},
+        ),
+    ),
+    # Blue looks like green and yellow like pink, so blue-green against red.
+    "cb-by": (
+        "Colour-blind: blue-yellow",
+        _black(
+            "slate",
+            "ash",
+            "teal",
+            head="white",
+            sel="pink",
+            cursel=("black", "pink"),
+            curoff=("white", "dgrey"),
+            exec="teal",
+            bad="coral",
+            arch="mauve",
+            media="sand",
+            src="sage",
+            dlg_t="pink",
+            dlg_in=("white", "night2"),
+            err=("white", "red"),
+            err_t=("white", "red"),
+            hit=("black", "pink"),
+            kw="pink",
+            str="teal",
+            num="mauve",
+            add="teal",
+            low="teal",
+            mid="white",
+            high="coral",
+            track="dgrey",
+            **{"del": "coral"},
+        ),
+    ),
+    "light": (
+        "Light",
+        {
+            **dict.fromkeys(("panel", "text"), ("night", "paper")),
+            **dict.fromkeys(("frame", "title", "head", "src"), ("navy", "paper")),
+            **dict.fromkeys(("dir", "kw"), ("blue", "paper")),
+            **dict.fromkeys(("sel", "num"), ("magenta", "paper")),
+            **dict.fromkeys(("exec", "str", "add", "low"), ("pine", "paper")),
+            **dict.fromkeys(("bad", "del", "high"), ("red", "paper")),
+            **dict.fromkeys(("media", "mid"), ("bronze", "paper")),
+            **dict.fromkeys(("dim", "com"), ("dgrey", "paper")),
+            **dict.fromkeys(("cur", "title.on", "bar", "mark", "fkey", "menu"), ("white", "navy")),
+            **dict.fromkeys(("dlg.on", "dlg.insel"), ("white", "navy")),
+            **dict.fromkeys(("cmd", "fnum"), ("night", "white")),
+            "link": ("petrol", "paper"),
+            "arch": ("plum", "paper"),
+            "track": ("grey", "paper"),
+            "cursel": ("yellow", "navy"),
+            "curoff": ("black", "grey"),
+            "menu.on": ("navy", "white"),
+            "menu.dim": ("mist", "navy"),
+            "dlg": ("black", "slate"),
+            "dlg.t": ("blue", "slate"),
+            "dlg.in": ("black", "white"),
+            "dlg.dim": ("dgrey", "slate"),
+            "err": ("white", "red"),
+            "err.t": ("yellow", "red"),
+            "err.on": ("black", "grey"),
+            "shadow": ("dgrey", "grey"),
+            "hit": ("black", "yellow"),
+        },
+    ),
+    "green": ("Green screen", _monitor("phos")),
+    "amber": ("Amber screen", _monitor("amber")),
 }
 
 
