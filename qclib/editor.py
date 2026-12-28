@@ -23,7 +23,7 @@ import subprocess
 import tempfile
 
 from .i18n import T
-from .term import Mouse, Paste, clean, cut, cwidth, swidth, ui
+from .term import Mouse, Paste, clean, cut, cwidth, drop, swidth, ui
 from .viewer import fkey_at, fkeys, highlight, lang_for
 from .widgets import ask, error, form, prompt
 
@@ -86,7 +86,7 @@ def write_file(path, data):
     fills up or the power fails halfway, the old file is still complete.
 
     But the result is a new file, and that is not always right. It would belong to the current
-    user instead of the owner, a hard link under another name would keep the old contents, and a
+    user instead of the owner (the group can be put back, if the user is in it), a hard link under another name would keep the old contents, and a
     device cannot be replaced at all. In those cases the existing file is overwritten, without that
     protection. Raises OSError when saving fails.
     """
@@ -107,6 +107,10 @@ def write_file(path, data):
                 # Make sure that the contents are on the disk before the new name points to them.
                 os.fsync(f.fileno())
             if st:
+                # The group first, as changing it can clear some permissions. If the user is not in that
+                # group this is a PermissionError, and the file is written in place below.
+                if os.stat(tmp).st_gid != st.st_gid:
+                    os.chown(tmp, -1, st.st_gid)
                 # Same permissions and other attributes as the old file, but the time is now.
                 shutil.copystat(path, tmp)
                 os.utime(tmp)
@@ -120,7 +124,8 @@ def write_file(path, data):
             os.replace(tmp, path)
             return
         except PermissionError:
-            # No permission to make a file in this folder: write into the existing file, below.
+            # No permission to make a file in this folder or to give it the right group: write into the
+            # existing file, below.
             if tmp and os.path.exists(tmp):
                 os.unlink(tmp)
         except BaseException:
@@ -239,6 +244,8 @@ class Editor:
         # After a new change, what was undone no longer fits the text.
         self.redo.clear()
         self.lines[a:b] = new
+        # The selection may refer to lines that are different now, or gone.
+        self.mark, self.sticky = None, False
         self.y, self.x = cy, cx
         self.goal = self.col()
 
@@ -253,6 +260,7 @@ class Editor:
             u = src.pop()
             self.lines[u[0] : u[0] + len(u[i])] = u[j]
             self.y, self.x = u[cur]
+            self.goal = self.col()
             u[5] = None  # later typing must not be added to this step
             dst.append(u)
             self.mark = None  # the selection may refer to lines that are different now
@@ -361,8 +369,8 @@ class Editor:
             T("BINARY ") if self.binary else "",
             T("● modified") if self.dirty else T("saved"),
         )
-        ui.put(0, 0, " " + self.title, "bar", w - len(right))
-        ui.put(0, w - len(right), right, "bar")
+        ui.put(0, 0, " " + self.title, "bar", w - swidth(right))
+        ui.put(0, w - swidth(right), right, "bar")
         ui.fill(1, 0, h, w, "text")
         sel = self.sel()
         for r in range(h):
@@ -377,10 +385,11 @@ class Editor:
             if sel and sel[0][0] <= n <= sel[1][0]:
                 a = sel[0][1] if n == sel[0][0] else 0
                 b = sel[1][1] if n == sel[1][0] else len(line) + 1
-            # i = position in the line, x = column on the screen, negative left of the visible part. Only
-            # the first 4000 characters are drawn, which limits the work for an extremely long line.
-            i, x = 0, -self.left
-            for text, st in highlight(line[:4000], self.lang):
+            # i = position in the line, x = column on the screen, negative left of the visible part. What is
+            # to the right of the window is left out in an extremely long line, to limit the work; and far to
+            # the right in such a line there are no colours, for the same reason.
+            i, x, end = 0, -self.left, self.left + tw
+            for text, st in highlight(line[: max(end, 4000)], self.lang if end <= 4000 else None):
                 parts = [(text, st)]
                 # The selection covers part of this piece: cut it in three and mark the middle one.
                 if a < i + len(text) and b > i:
@@ -397,8 +406,7 @@ class Editor:
                     t = clean(t)
                     # Drop what is to the left of the visible part.
                     if x < 0:
-                        k = min(len(t), -x)
-                        t, x = t[k:], x + k
+                        t, x = drop(t, -x), min(0, x + swidth(t))
                     if t and 0 <= x < tw:
                         ui.put(r + 1, gut + x, cut(t, tw - x), sty)
                     x += swidth(t)
@@ -490,10 +498,13 @@ class Editor:
         # With wrap, n + 1 lines: the first one comes again at the end, for the part before x.
         for i in range(n + 1 if wrap else n - y):
             yy = (y + i) % n
-            m = self.pat.search(self.lines[yy], x if i == 0 else 0)
-            # Empty matches are skipped, as there would be nothing to select.
-            if m and m.end() > m.start():
+            # Empty matches are skipped, as there would be nothing to select; there can be a real one
+            # further on in the line.
+            found = self.pat.finditer(self.lines[yy], x if i == 0 else 0)
+            m = next((m for m in found if m.end() > m.start()), None)
+            if m:
                 self.mark, self.y, self.x = (yy, m.start()), yy, m.end()
+                self.goal = self.col()
                 # If the match is above the screen, below it or in its last two rows, scroll so that it
                 # comes at a third of the height.
                 if not self.top <= yy < self.top + self.h - 2:
@@ -544,10 +555,12 @@ class Editor:
                         break
                     new = m.expand(rep)
                     l = self.lines[self.y]
-                    self.mark = None
-                    self.replace(
-                        self.y, self.y + 1, [l[: m.start()] + new + l[m.end() :]], self.y, m.start() + len(new)
-                    )
+                    # The replacement can contain line breaks. The cursor comes behind it, where the
+                    # search goes on.
+                    head = (l[: m.start()] + new).split("\n")
+                    cy, cx = self.y + len(head) - 1, len(head[-1])
+                    head[-1] += l[m.end() :]
+                    self.replace(self.y, self.y + 1, head, cy, cx)
                     n += 1
                 # Finished without "All": there is nothing more to do.
                 if v["ask"]:
@@ -566,6 +579,8 @@ class Editor:
                 new.append(l)
         except (re.error, IndexError) as e:
             return error(T("Invalid replacement: {0}").format(e))
+        if not n:
+            return error(T("Not found."), T("Replace"))
         # A replacement can contain line breaks: join and split again, so that they become real lines.
         self.replace(y0, len(self.lines), "\n".join(new).split("\n"), y0, 0)
         ask(T("Replace"), T("{0} replaced.").format(n), ("OK",))
@@ -772,7 +787,7 @@ class Editor:
             if s and s.isdigit():
                 # The line goes in the middle of the screen.
                 self.y, self.x, self.mark = max(0, min(len(self.lines), int(s)) - 1), 0, None
-                self.top = max(0, self.y - self.h // 2)
+                self.top, self.goal = max(0, self.y - self.h // 2), 0
         elif k == "f1":
             # Imported here because help uses the viewer, which this module also needs.
             from .help import show

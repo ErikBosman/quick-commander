@@ -203,6 +203,7 @@ TEXT = {
     "Archive (without extension):": "Arsip (tanpa ekstensi):",
     "Type:": "Jenis:",
     "7z returned error code {0}": "7z mengembalikan kode kesalahan {0}",
+    "Not in the archive:": "Tidak ada di arsip:",
     "Unpack": "Ekstrak",
     "{0} archive(s)": "{0} arsip",
     "To:": "Ke:",

@@ -203,6 +203,7 @@ TEXT = {
     "Archive (without extension):": "压缩文件（不含扩展名）：",
     "Type:": "类型：",
     "7z returned error code {0}": "7z 返回错误代码 {0}",
+    "Not in the archive:": "未包含在压缩包中：",
     "Unpack": "解压",
     "{0} archive(s)": "{0} 个压缩文件",
     "To:": "到：",

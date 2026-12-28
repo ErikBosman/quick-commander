@@ -104,11 +104,11 @@ def parse(out, prefix):
     return marks
 
 
-def run(path, *args):
+def run(path, *args, timeout=20):
     """Output of a git command that starts no other programs.
 
     path is the folder to run in, args the git command with its arguments. Raises OSError with git's
-    message if it fails, and subprocess.TimeoutExpired after 20 seconds. Bytes that are not UTF-8 are
+    message if it fails, or if it takes longer than timeout seconds. Bytes that are not UTF-8 are
     kept with surrogateescape, so such names can be given back to git unchanged.
 
     Filters in the settings of the repository are not covered by the options here; see check().
@@ -119,24 +119,15 @@ def run(path, *args):
     env["GIT_OPTIONAL_LOCKS"] = "0"  # only look, never write the index
     # -C: work in that folder. -c: settings that go before those of the repository. fsmonitor would be a
     # program that reports changed files; hooks are programs that git starts at certain moments, and in
-    # /dev/null it finds none. --literal-pathspecs: take * and ? in a file name literally.
-    r = subprocess.run(
-        [
-            "git",
-            "-C",
-            path,
-            "-c",
-            "core.fsmonitor=false",
-            "-c",
-            "core.hooksPath=/dev/null",
-            "--literal-pathspecs",
-            *args,
-        ],
-        capture_output=True,
-        stdin=subprocess.DEVNULL,
-        timeout=20,
-        env=env,
-    )
+    # /dev/null it finds none. showSignature would start the program that checks signatures, which the
+    # repository can choose too. --literal-pathspecs: take * and ? in a file name literally.
+    safe = ("core.fsmonitor=false", "core.hooksPath=/dev/null", "log.showSignature=false")
+    cmd = ["git", "-C", path, *(x for s in safe for x in ("-c", s)), "--literal-pathspecs", *args]
+    try:
+        r = subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL, timeout=timeout, env=env)
+    # Not an OSError by itself, and callers only expect that.
+    except subprocess.TimeoutExpired:
+        raise OSError(f"git {args[0]}: > {timeout} s")
     if r.returncode:
         raise OSError("git: " + r.stderr.decode("utf-8", "replace").strip()[-300:])
     return r.stdout.decode("utf-8", "surrogateescape")
@@ -187,7 +178,7 @@ def _read(path):
             ),
             prefix,
         )
-    except (OSError, subprocess.SubprocessError):
+    except OSError:
         _marks.pop(path, None)
     finally:
         # Always, or this folder would never be read again.

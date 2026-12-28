@@ -2,7 +2,7 @@
 
 [README](../../README.md) · [Installation](install.md) · **Handbuch**
 
-[English](../manual.md) · [Français](../fr/manual.md) · **Deutsch** · [tlhIngan Hol](../tlh/manual.md)
+[English](../manual.md) · [Français](../fr/manual.md) · **Deutsch**
 
 **Zum Einstieg**
 - [Die ersten fünf Minuten](#die-ersten-fünf-minuten)
@@ -279,7 +279,7 @@ Wenn das aktive Fenster einen anderen Computer zeigt, laufen die Befehle dort.
 | d64, d71, d81 (Commodore-Diskimages) | ja | nein |
 
 **Alt+F5** packt die markierten Dateien als zip, tar.gz, tar.xz, tar.zst, tar oder 7z. **Alt+F6** entpackt Archive, jedes in einen
-eigenen Ordner, außer du schaltest das aus.
+eigenen Ordner, außer du schaltest das aus. Für tar.zst brauchst du Python 3.14 oder neuer.
 
 Dateien wie `.docx` und `.epub` sind innen Zip-Dateien, aber Enter öffnet sie mit ihrem eigenen Programm.
 
@@ -464,8 +464,9 @@ Dateien, Ordner zuerst, die Menüleiste, deinen eigenen Editor, eine Frage vor d
 **Farbschema:** Norton-Blau, Nacht, Hell, Commodore 64, Schwarz-Weiß, ein grüner oder Bernsteinmonitor, hoher Kontrast auf Schwarz
 und zwei für Farbenblinde: Rot-Grün und Blau-Gelb.
 
-**Sprache:** Englisch, Niederländisch, Spanisch, Französisch, Deutsch, Italienisch, Portugiesisch, Polnisch, Türkisch, Indonesisch,
-Vietnamesisch, Russisch, Ukrainisch, Chinesisch, Japanisch, Koreanisch, Hindi und Arabisch. Nach dem Wechsel kannst du die neue Sprache
+**Sprache:** Englisch, Niederländisch, Friesisch, Gronings, Spanisch (auch für Argentinien), Französisch, Deutsch, Italienisch,
+Portugiesisch (auch für Brasilien), Polnisch, Türkisch, Indonesisch, Vietnamesisch, Russisch, Ukrainisch, Chinesisch, Japanisch,
+Koreanisch, Hindi, Arabisch und Klingonisch. Nach dem Wechsel kannst du die neue Sprache
 behalten oder zurückgehen. Arabisch hängt davon ab, wie gut dein Terminal Text von rechts nach links unterstützt.
 
 **Bildschirmschoner:** ein Sternenhimmel oder Warpgeschwindigkeit, nach so vielen Minuten, wie du willst. Shift+F9 startet ihn sofort.

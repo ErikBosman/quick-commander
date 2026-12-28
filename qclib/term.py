@@ -166,10 +166,38 @@ def human(n):
     """
     n = float(n)
     for u in ("B", "K", "M", "G", "T", "P"):
-        if n < 1000 or u == "P":
+        # The limits are those after rounding: 999.7 would become "1000" and 99.97 "100.0".
+        if n < 999.5 or u == "P":
             # Whole bytes never have a decimal. P (peta) is the last unit, whatever the size.
-            return f"{n:.0f} {u}" if u == "B" or n >= 100 else f"{n:.1f} {u}"
+            return f"{n:.0f} {u}" if u == "B" or n >= 99.95 else f"{n:.1f} {u}"
         n /= 1024
+
+
+def when(t, form):
+    """Time t (seconds since 1970) as local time, in a form for time.strftime().
+
+    Archives and odd disks can contain any number as a time. If it can't be converted the result is "?"
+    and not an exception, because this is called while drawing.
+    """
+    try:
+        return time.strftime(form, time.localtime(t))
+    except (ValueError, OverflowError, OSError):
+        return "?"
+
+
+def drop(s, n):
+    """s without its first n columns, for text that is scrolled to the side.
+
+    If the border goes through the middle of a wide character, a space takes the place of its other
+    half, so that the rest stays in its column.
+    """
+    if s.isascii():
+        return s[n:]
+    for i, c in enumerate(s):
+        if n <= 0:
+            return " " * -n + s[i:]
+        n -= cwidth(c)
+    return " " * -n
 
 
 def commas(n):
@@ -314,12 +342,15 @@ class KeyParser:
         # buf: bytes that were received but not used yet.
         # last: the previous mouse press as (time, button, x, y), to recognise a double click.
         # The -1 values can never match a real press.
+        # fed: when the last bytes came in, to recognise a paste that never ends.
         self.buf = b""
         self.last = (0, -1, -1, -1)
+        self.fed = 0
 
     def feed(self, data):
         """Add bytes read from the terminal."""
         self.buf += data
+        self.fed = time.monotonic()
 
     def _take(self, n):
         """Remove the first n bytes from the buffer."""
@@ -377,11 +408,14 @@ class KeyParser:
                 return "esc"
             # 3. Pasted text. The terminal puts ESC[200~ before it and ESC[201~ after it (switched on
             # in UI._modes). Until the end marker is there, the paste is not complete; that also holds
-            # with flush, because a long paste can have pauses. Both markers are 6 bytes long.
+            # with flush, because a long paste can have pauses. But if nothing came for 2 seconds the
+            # marker was lost, and waiting for it would swallow every key. Both markers are 6 bytes long.
             if b.startswith(b"\x1b[200~"):
                 end = b.find(b"\x1b[201~")
                 if end < 0:
-                    return None
+                    if not flush or time.monotonic() - self.fed < 2:
+                        return None
+                    end = len(b)
                 self._take(end + 6)
                 return Paste(b[6:end].decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n"))
             # 4. ESC [ : a CSI sequence.
@@ -448,13 +482,17 @@ class KeyParser:
         par is the text of the parameters and fin the final character; see _CSI.
         """
         # Mouse, in the "SGR" form: ESC [ < b ; x ; y and then M (pressed or moved) or m (released).
-        # b is a sum: 0-3 the button, 4 Shift, 8 Alt, 16 Ctrl, 32 moving, 64 the wheel.
+        # b is a sum: 0-3 the button, 4 Shift, 8 Alt, 16 Ctrl, 32 moving, 64 the wheel, 128 the extra
+        # buttons such as "back". With 64 the lowest bits are 0 up, 1 down, 2 left and 3 right. The extra
+        # buttons and scrolling to the side have no function here.
         if par.startswith("<") and fin in "Mm":
             try:
                 b, x, y = (int(v) for v in par[1:].split(";"))
             except ValueError:
                 return None
             x, y = x - 1, y - 1  # the terminal counts from 1, curses from 0
+            if b & 128 or b & 66 == 66:
+                return None
             if b & 64:
                 return Mouse("wheelup" if b & 1 == 0 else "wheeldown", 0, x, y)
             btn = b & 3

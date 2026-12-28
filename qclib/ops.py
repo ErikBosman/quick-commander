@@ -36,7 +36,7 @@ import time
 
 from . import undo
 from .i18n import T
-from .term import commas, fit, fit_mid, human, ui
+from .term import commas, fit, fit_mid, human, ui, when
 from .trashbin import trash
 from .vfs import LOCAL, ShellFS
 from .widgets import Cancelled, Form, ask, modal, prompt
@@ -472,15 +472,17 @@ class Job(threading.Thread):
             # samestat: both names lead to the very same file. With a move and names that differ only in
             # capitals this is a disk that does not see the difference, such as FAT; then it is a plain
             # change of name.
-            rs, rd = os.path.realpath(s), os.path.realpath(d)
-            if os.path.lexists(d) and os.path.samestat(os.lstat(s), os.lstat(d)) and move and s != d:
-                if s.lower() == d.lower():  # only the letter case differs
-                    os.rename(s, d)
-                    self.moved.append((d, None, s))
-                    return
-            # Copying a file over itself would destroy it. A link itself is something else than its
-            # target.
-            if rs == rd and not e.islink:
+            same = os.path.lexists(d) and os.path.samestat(os.lstat(s), os.lstat(d))
+            if same and move and s != d and s.lower() == d.lower():  # only the letter case differs
+                os.rename(s, d)
+                self.moved.append((d, None, s))
+                self.fdone += 1
+                return
+            # Never put a file over itself. That is also the case for two hard links of one file: a
+            # rename between those does nothing at all, and says that it went well. And for a link and
+            # the file it points to: the file would be replaced by a link to itself. Two different
+            # links with the same target are fine, as replacing one leaves the file alone.
+            if same or os.path.realpath(s) == os.path.realpath(d) and not (e.islink and t.islink):
                 raise OSError(T("source and destination are the same"))
         # True: handle the link itself. False: a normal file or folder, or the target of a link.
         aslink = e.islink and not self.follow
@@ -630,8 +632,12 @@ class Job(threading.Thread):
     def append(self, s, d):
         """Add the contents of s to the end of d; both are local.
 
-        The only case in which an existing file is changed directly, without a temporary file.
+        The only case in which an existing file is changed directly, without a temporary file. So s must
+        not lead to d itself, for example through a link: it would grow as fast as it is read, until the
+        disk is full.
         """
+        if os.path.samefile(s, d):
+            raise OSError(T("source and destination are the same"))
         with open(s, "rb") as r, open(d, "ab") as w:
             shutil.copyfileobj(_Reader(r, self), w, 1 << 18)
 
@@ -786,7 +792,7 @@ def serve(job):
     question, or if the user has typed no valid name; it is then simply asked again next time.
     """
     q = job.question
-    if not q:
+    if not q or job.cancel:  # a job that is being aborted no longer needs an answer
         return
     if q[0] == "error":
         # i is the number of the button, or None after Esc.
@@ -798,9 +804,7 @@ def serve(job):
 
     def line(x):
         """Size and date of Entry x on one line. Fixed widths, so that both files are easy to compare."""
-        return T("{0} bytes   {1}").format(
-            f"{commas(x.size):>16}", time.strftime("%d-%m-%Y %H:%M:%S", time.localtime(x.mtime))
-        )
+        return T("{0} bytes   {1}").format(f"{commas(x.size):>16}", when(x.mtime, "%d-%m-%Y %H:%M:%S"))
 
     # With the same margin of a second as in Job.conflict.
     newer = T("newer") if e.mtime > t.mtime + 1 else T("older") if e.mtime < t.mtime - 1 else T("the same age")

@@ -33,11 +33,10 @@ import posixpath
 import pwd
 import re
 import stat
-import time
 
 from . import git
 from .i18n import T
-from .term import commas, cut, fit, fit_mid, human, swidth, ui
+from .term import commas, cut, fit, fit_mid, human, swidth, ui, when
 from .vfs import CBM, LOCAL, SEVEN, TAR, ZIP, Entry, Results, SudoFS
 
 # Extensions (without dot, in lower case) that decide the colour of an ordinary file, see
@@ -108,14 +107,17 @@ def owner(i, group=False):
 def date(t, long=False):
     """Time t (seconds since 1970) as local date: "31-12-26", or with long=True "31-12-2026 23:59".
 
-    Archives and odd disks can contain any number as a time. If it can't be converted the result
-    is "?" and not an exception, because this is called while drawing.
+    A time that can't be converted gives "?".
     """
+    return when(t, "%d-%m-%Y %H:%M" if long else "%d-%m-%y")
+
+
+def start_folder():
+    """The folder that the program was started in, or the home folder if that has been deleted."""
     try:
-        l = time.localtime(t)
-    except (ValueError, OverflowError, OSError):
-        return "?"
-    return time.strftime("%d-%m-%Y %H:%M" if long else "%d-%m-%y", l)
+        return os.getcwd()
+    except OSError:
+        return os.path.expanduser("~")
 
 
 def match(name, masks):
@@ -174,6 +176,8 @@ class Panel:
         # Place on the screen as (first row, first column, height, width). App.draw() sets it before each
         # drawing; the values here only count until then.
         self.rect = (1, 0, 10, 40)
+        # The column titles as they were last drawn: (first column, sort order that a click chooses).
+        self.heads = []
         # What quick view shows now, together with the key that tells which file it belongs to. The
         # second part is an open Viewer, or a text if there is nothing to show. None = not made yet.
         self.quick = None  # (key, Viewer or text)
@@ -328,11 +332,14 @@ class Panel:
     def set_sort(self, s):
         """Sort by s, a code from SORTS. The same one again turns the order around.
 
-        The cursor stays on the same entry. The folder is not read again.
+        The cursor stays on the same entry. The folder is only read again for "none", because the order
+        of the disk itself is lost after sorting.
         """
         name = self.entry.name if self.entry else None
         self.rev = not self.rev if self.sort == s else False
         self.sort = s
+        if s == "none":
+            return self.load(name)
         self.order()
         self.goto(name)
 
@@ -399,8 +406,10 @@ class Panel:
         src, dst = (self.back, self.fwd) if d < 0 else (self.fwd, self.back)
         if src:
             fs, path, name = src.pop()
-            dst.append((self.fs, self.path, self.entry.name if self.entry else None))
+            here = (self.fs, self.path, self.entry.name if self.entry else None)
             self.cd(path, fs, name, False)
+            # Only now: a folder that is gone just disappears from the history.
+            dst.append(here)
 
     def up(self):
         """Go to the folder above, with the cursor on the folder we came from.
@@ -513,9 +522,9 @@ class Panel:
             return None
         i = self.top + r
         if self.mode == "brief":
-            # The width is divided evenly over the columns; each column holds self.rows entries. min(): a
-            # click on the right border counts for the last column.
-            i += min(self.cols - 1, (k.x - x - 1) * self.cols // (w - 2)) * self.rows
+            # The width is divided evenly over the columns; each column holds self.rows entries. A click
+            # on the left or right border counts for the first or last column.
+            i += max(0, min(self.cols - 1, (k.x - x - 1) * self.cols // (w - 2))) * self.rows
         return i if 0 <= i < len(self.entries) else None
 
     # ---- drawing
@@ -593,7 +602,7 @@ class Panel:
             self.draw_info(other)
         elif self.mode == "tree":
             # Make the tree on the first drawing, opened at the folder of the other panel.
-            self.tree = self.tree or DirTree(other.path if other and other.fs.local else os.getcwd())
+            self.tree = self.tree or DirTree(other.path if other and other.fs.local else start_folder())
             self.tree.draw(y + 1, x + 1, h - 2, w - 2, active)
         elif self.mode == "quick":
             self.draw_quick(other)
@@ -663,7 +672,11 @@ class Panel:
 
             ui.put(y + 1, x + 1, fit(head(T("Name")) + (".ext" if self.sort == "ext" else ""), nw, "^"), "head")
             px = x + 1 + nw
+            # What a click on a title sorts by; "" for a column without an order of its own.
+            orders = {T("Size"): "size", T("Date"): "time", T("Time"): "time", T("Modified"): "time"}
+            self.heads = [(x, "name")]
             for t, cw in cols:
+                self.heads.append((px, orders.get(t, "")))
                 ui.put(y + 1, px, "│", "frame")
                 ui.put(y + 1, px + 1, fit(head(t), cw, "^"), "head")
                 px += cw + 1
@@ -705,7 +718,7 @@ class Panel:
                             if e.name == ".." or not e.mtime
                             else date(e.mtime, t == T("Modified"))
                             if t != T("Time")
-                            else time.strftime("%H:%M", time.localtime(e.mtime))
+                            else when(e.mtime, "%H:%M")
                         )
                         ui.put(y + 2 + r, px + 1, fit(v, cw, ">"), st)
                     px += cw + 1
@@ -723,9 +736,9 @@ class Panel:
         e = self.entry
         # Quick search is on: show what was typed, with the cursor of the terminal behind it.
         if self.qs is not None:
-            ui.put(by + 1, x + 1, fit(T(" Find: {0}").format(self.qs), iw), "title.on")
-            # x + 1 is the first position in the border, and " Find: " takes seven more.
-            ui.cursor = (by + 1, x + 8 + swidth(self.qs))
+            t = T(" Find: {0}").format(self.qs)
+            ui.put(by + 1, x + 1, fit(t, iw), "title.on")
+            ui.cursor = (by + 1, x + 1 + min(swidth(t), iw - 1))
         elif e:
             # The entry under the cursor: name (and where a link points) at the left, size and time right.
             info = f" -> {e.target}" if e.islink else ""

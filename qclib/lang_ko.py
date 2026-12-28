@@ -203,6 +203,7 @@ TEXT = {
     "Archive (without extension):": "압축 파일 이름 (확장자 제외):",
     "Type:": "형식:",
     "7z returned error code {0}": "7z가 오류 코드 {0}을(를) 반환했습니다",
+    "Not in the archive:": "압축 파일에 없음:",
     "Unpack": "압축 풀기",
     "{0} archive(s)": "압축 파일 {0}개",
     "To:": "대상:",

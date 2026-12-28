@@ -58,7 +58,7 @@ from .defaults import ASSOC_DEFAULT, MENU_DEFAULT, SHELL_INIT, USAGE
 from .editor import Editor, write_file
 from .help import show as show_help
 from .i18n import LANGUAGES, T
-from .panel import MODES, OPT, SORTS, DirTree, Panel, Tab, match
+from .panel import MODES, OPT, SORTS, DirTree, Panel, Tab, match, start_folder
 from .term import THEMES, Mouse, Paste, clean, fit, fit_mid, human, swidth, ui
 from .vfs import LOCAL
 from .viewer import Viewer, fkey_at, fkeys
@@ -134,7 +134,7 @@ class App:
         i18n.use(self.cfg["lang"])
         OPT["hidden"], OPT["dirsfirst"] = self.cfg["hidden"], self.cfg["dirsfirst"]
         self.p = []
-        cwd = os.getcwd()
+        cwd = start_folder()
         # The tabs of both panels. If one is damaged, those before it are still used.
         for i in (0, 1):
             tabs, active = [], 0
@@ -225,13 +225,15 @@ class App:
     def local_path(t):
         """The nearest real folder of tab t: for an archive, the folder that holds it.
 
-        An archive, another computer and search results know through fs.parent where they were opened.
-        Following that leads to the ordinary disk, also for an archive in an archive. For root the path
-        is already one on this disk.
+        An archive and another computer know through fs.parent where they were opened. Following that
+        leads to the ordinary disk, also for an archive in an archive. For root the path is already one on
+        this disk. Search results have the folder that was searched: their names are relative to it.
         """
         fs, path = t.fs, t.path
         # type() and not isinstance(): vfs.Results is a subclass of the local file system.
         while type(fs) is not type(LOCAL) and not isinstance(fs, vfs.SudoFS) and fs.parent:
+            if isinstance(fs, vfs.Results):
+                return fs.root
             fs, path = fs.parent[:2]
         return path
 
@@ -420,8 +422,8 @@ class App:
         ui.put(h - 2, 0, "", "cmd", w)
         c = self.cur
         # Look up the branch only in another folder; reload() empties the memory.
-        if self.branch[0] != c.path:
-            self.branch = (c.path, git.branch(c.path) if c.fs.local else None)
+        if self.branch[0] != (c.fs, c.path):
+            self.branch = ((c.fs, c.path), git.branch(c.path) if c.fs.local else None)
         x = 0
         # The prompt: folder (at most a third of the width), git branch, "> " and the text itself.
         lab = fit_mid(c.fs.label(c.path), w // 3)
@@ -635,7 +637,7 @@ class App:
         if k.kind == "down" and k.y == 0 and self.cfg["menubar"]:
             # Which title of the menu bar was hit? x is where it starts.
             for i, (x, t) in enumerate(MenuBar.titles(self.menus_cache)):
-                if x <= k.x < x + len(t):
+                if x <= k.x < x + swidth(t):
                     return self.menu(i)
             return
         for i, p in enumerate(self.p):
@@ -658,16 +660,16 @@ class App:
                     r = p.tree.top + k.y - p.tree.y
                     if 0 <= r < len(p.tree.rows):
                         p.tree.cur = r
-                        # A double click acts as Enter. The empty name does nothing.
-                        self.key("enter" if k.double else "")
+                        # A double click acts as Enter in the tree. Not through key(): with text on the command
+                        # line Enter would run that.
+                        if k.double:
+                            self.cd(p.tree.path, LOCAL, panel=self.other)
                 if not p.is_list:
                     return
-                # A click on the column titles sorts. r counts from the right border. These are the
-                # numbers for the full view with all its columns: from there time (5 wide), date (8) and size (9),
-                # each with a line in front, which makes 26 with the border. Date and time both sort by time.
+                # A click on the column titles sorts: the last title that starts at or before the click.
                 if k.y == y + 1 and p.mode != "brief":
-                    r = x + w - 1 - k.x
-                    return p.set_sort("name" if k.x < x + w - 26 else "size" if r > 15 else "time")
+                    order = [s for hx, s in p.heads if hx <= k.x][-1:]
+                    return p.set_sort(order[0]) if order and order[0] else None
                 j = p.hit(k)
                 if j is not None:
                     p.cur = j
@@ -701,7 +703,8 @@ class App:
                 line = cmd.rstrip("& ").replace("%f", shlex.quote(lp))
                 return self.detach(["sh", "-c", line]) if bg else self.shell(line)
         # The third argument is where to go back to with "..": file system, folder and name.
-        if vfs.archive_kind(e.base):
+        kind = vfs.archive_kind(e.base)
+        if kind and (kind is not vfs.ZipFS or e.ext in vfs.BROWSE_ZIP):
             fs = vfs.open_archive(c.fs, path, (c.fs, c.path, e.name))
             return self.cd("/", fs)
         self.open_default(c.fs, path, e)
@@ -871,7 +874,9 @@ class App:
                 return self.cd(path, LOCAL)
             # Another computer has its own home folder, so expanduser() is of no use there. An archive has none.
             home = getattr(c.fs, "home", "/")
-            return self.cd(posixpath.normpath(posixpath.join(c.path, home if arg == "~" else arg)))
+            if arg == "~" or arg.startswith("~/"):
+                arg = home + arg[1:]
+            return self.cd(posixpath.normpath(posixpath.join(c.path, arg)))
         if line in ("exit", "quit"):
             return self.exit()
         self.shell(line)
@@ -1043,6 +1048,12 @@ class App:
             )
         if not c.fs.local and not c.fs.writable:
             return error(T("This archive type is read-only; copy the file out first."))
+        # After switching to root there can be a file after all, which the user could not read. Without this
+        # the editor would start empty, and saving would throw the contents away.
+        if not c.fs.local and not e:
+            e = c.fs.stat(path)
+            if e and e.isdir:
+                return error(T("That is a folder."))
         # lp: the local path that the editor really opens. It is the file itself, a copy of it, or for a new
         # file elsewhere a name in a temporary folder.
         lp = (
@@ -1128,6 +1139,7 @@ class App:
         # o.fs is no longer the local disk, and the next test chooses the other panel.
         if not here and to == default:
             self.offer_root(o)
+        new = False  # the destination is a folder that still has to be made
         # Unchanged, and the other panel is an archive, another computer or root: straight to it.
         if not here and not o.fs.local and to == default:
             dfs, dst, into = o.fs, o.path, True
@@ -1149,8 +1161,7 @@ class App:
             if not into and (to.endswith("/") or len(es) > 1):
                 if ask(verb, T("The folder {0} does not exist. Create it?").format(dst)) != 0:
                     return
-                dfs.mkdir(dst)
-                into = True
+                new = into = True
         if not dfs.writable:
             return error(T("The destination is read-only."))
         if move and not c.fs.writable:
@@ -1159,6 +1170,9 @@ class App:
         # ShellFS (SSH, root) can copy and rename by itself; an archive can't.
         if not dfs.local and dfs is c.fs and not isinstance(dfs, vfs.ShellFS):
             return error(T("Copying or renaming inside an archive is not possible; extract the file first."))
+        # Only now, when nothing can be refused any more.
+        if new:
+            dfs.mkdir(dst)
         # Renaming on another computer or as root is a single command, so no job is needed. Check first:
         # nothing may be overwritten without asking.
         if move and dfs is c.fs and not dfs.local and not into:
@@ -2353,6 +2367,9 @@ def main(argv=None):
         if mode == "-v" and not os.path.isfile(args[0]):
             print(f"qc: {args[0]}: not a file", file=sys.stderr)
             return 1
+        if mode == "-e" and os.path.exists(args[0]) and not os.path.isfile(args[0]):
+            print(f"qc: {args[0]}: not a regular file", file=sys.stderr)
+            return 1
     elif args == ["--saver"]:
         mode, args = "--saver", []
     # An unknown option or too many folders.
@@ -2383,6 +2400,7 @@ def main(argv=None):
     os.environ["QC_RUNNING"] = "1"  # keeps shells started from QC from starting QC again
     # With -v, -e and --saver the App is only made for the settings, such as language and colours.
     app = App(args if not mode else ())
+    failed = None
     ui.start()
     try:
         if mode == "-v":
@@ -2393,8 +2411,17 @@ def main(argv=None):
             app.saver_now()
         else:
             app.run()
+    # -v or -e with a file that can't be read or is too large. Print it after the screen is gone. For the
+    # panels every error has been shown already, so there one that gets here is a real mistake.
+    except OSError as e:
+        if not mode:
+            raise
+        failed = e
     finally:
         ui.stop()
+    if failed:
+        print(f"qc: {args[0]}: {failed.strerror or failed}", file=sys.stderr)
+        return 1
     # A name can contain bytes that aren't valid text. Python keeps those as "surrogates", and
     # surrogateescape writes the same bytes again.
     if cwd_file:

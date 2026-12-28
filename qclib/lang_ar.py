@@ -203,6 +203,7 @@ TEXT = {
     "Archive (without extension):": "الأرشيف (دون الامتداد):",
     "Type:": "النوع:",
     "7z returned error code {0}": "أرجع 7z رمز الخطأ {0}",
+    "Not in the archive:": "غير موجود في الأرشيف:",
     "Unpack": "فك الضغط",
     "{0} archive(s)": "{0} أرشيف",
     "To:": "إلى:",

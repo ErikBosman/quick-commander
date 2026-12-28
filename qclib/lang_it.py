@@ -203,6 +203,7 @@ TEXT = {
     "Archive (without extension):": "Archivio (senza estensione):",
     "Type:": "Tipo:",
     "7z returned error code {0}": "7z ha restituito il codice di errore {0}",
+    "Not in the archive:": "Non presente nell'archivio:",
     "Unpack": "Estrai",
     "{0} archive(s)": "{0} archivi",
     "To:": "In:",

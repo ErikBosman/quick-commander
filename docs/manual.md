@@ -2,7 +2,7 @@
 
 [README](../README.md) · [Install](install.md) · **Manual**
 
-**English** · [Français](fr/manual.md) · [Deutsch](de/manual.md) · [tlhIngan Hol](tlh/manual.md)
+**English** · [Français](fr/manual.md) · [Deutsch](de/manual.md)
 
 **Start here**
 - [The first five minutes](#the-first-five-minutes)
@@ -265,7 +265,7 @@ When the active panel shows another computer, commands run there.
 | d64, d71, d81 (Commodore disk images) | yes | no |
 
 **Alt+F5** packs the selected files as zip, tar.gz, tar.xz, tar.zst, tar or 7z. **Alt+F6** unpacks
-archives, each in its own folder unless you switch that off.
+archives, each in its own folder unless you switch that off. For tar.zst you need Python 3.14 or newer.
 
 Files such as `.docx` and `.epub` are zip files inside, but Enter opens them with their own program.
 
@@ -455,10 +455,11 @@ every terminal.
 **Colour theme:** Norton blue, night, light, Commodore 64, black and white, a green or amber monitor,
 high contrast on black, and two for colour-blind people: red-green and blue-yellow.
 
-**Language:** English, Dutch, Spanish, French, German, Italian, Portuguese, Polish, Turkish,
-Indonesian, Vietnamese, Russian, Ukrainian, Chinese, Japanese, Korean, Hindi and Arabic. After
-switching you can keep the new language or go back. Arabic depends on how well your terminal
-supports text from right to left.
+**Language:** English, Dutch, Frisian, Gronings, Spanish (also for Argentina), French, German, Italian,
+Portuguese (also for Brazil), Polish, Turkish, Indonesian, Vietnamese, Russian, Ukrainian, Chinese,
+Japanese, Korean, Hindi, Arabic and Klingon. After switching you can keep the new language or go
+back. Arabic depends on how well your terminal supports text from right to left. Klingon has no words
+for many computer terms, so some of those are described and others stay in English.
 
 **Screensaver:** a starry sky or warp speed, after a number of minutes you choose. Shift+F9 starts it
 right away.

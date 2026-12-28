@@ -2,14 +2,15 @@
 
 **A fast two-panel file manager for the terminal**, in the spirit of the later Norton
 Commanders, with today's extras: archives and other computers as folders, undo, Git, USB
-sticks, and live system screens. In 18 languages, with only Python as a requirement.
+sticks, and live system screens. In 23 languages, with only Python as a requirement.
 
 **[Install](docs/install.md)** · **[Manual](docs/manual.md)** ·
 [All keys](docs/manual.md#all-keys) · [Report a problem](https://github.com/ErikBosman/quick-commander/issues)
 
 Français : [installation](docs/fr/install.md), [manuel](docs/fr/manual.md) ·
-Deutsch: [Installation](docs/de/install.md), [Handbuch](docs/de/manual.md) ·
-tlhIngan Hol: [jom](docs/tlh/install.md), [paq](docs/tlh/manual.md)
+Deutsch: [Installation](docs/de/install.md), [Handbuch](docs/de/manual.md)
+
+**Quick guide on one page:** [English](docs/quick/en.md) · [Nederlands](docs/quick/nl.md) · [Frysk](docs/quick/fy.md) · [Grunnegs](docs/quick/gos.md) · [Español](docs/quick/es.md) · [Español (Argentina)](docs/quick/es_AR.md) · [Français](docs/quick/fr.md) · [Deutsch](docs/quick/de.md) · [Italiano](docs/quick/it.md) · [Português](docs/quick/pt.md) · [Português (Brasil)](docs/quick/pt_BR.md) · [Polski](docs/quick/pl.md) · [Türkçe](docs/quick/tr.md) · [Bahasa Indonesia](docs/quick/id.md) · [Tiếng Việt](docs/quick/vi.md) · [Русский](docs/quick/ru.md) · [Українська](docs/quick/uk.md) · [中文](docs/quick/zh.md) · [日本語](docs/quick/ja.md) · [한국어](docs/quick/ko.md) · [हिन्दी](docs/quick/hi.md) · [العربية](docs/quick/ar.md)
 
 ![Panels](docs/panels.png)
 
@@ -74,9 +75,10 @@ calculate the contrast and simulate what a colour-blind person sees.
 
 ![Commodore 64 theme](docs/c64.png)
 
-English, Dutch, Spanish, French, German, Italian, Portuguese, Polish, Turkish, Indonesian,
-Vietnamese, Russian, Ukrainian, Chinese, Japanese, Korean, Hindi and Arabic. The translations
-were made by AI too, so they may contain mistakes.
+English, Dutch, Frisian, Gronings, Spanish (also for Argentina), French, German, Italian,
+Portuguese (also for Brazil), Polish, Turkish, Indonesian, Vietnamese, Russian, Ukrainian, Chinese,
+Japanese, Korean, Hindi, Arabic and Klingon. The translations were made by AI too, so they may
+contain mistakes.
 
 ## The code
 

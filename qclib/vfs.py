@@ -37,6 +37,7 @@ methods are special: they let ssh or sudo ask for a password on the normal termi
 
 import atexit
 import hashlib
+import importlib
 import io
 import os
 import posixpath
@@ -44,10 +45,12 @@ import re
 import shlex
 import shutil
 import stat
+import struct
 import subprocess
 import tarfile
 import tempfile
 import time
+import warnings
 import zipfile
 
 from .i18n import T
@@ -461,6 +464,47 @@ class Results(Local):
 
 # ---------------------------------------------------------------- archives
 
+# What the libraries raise for a damaged archive. None of these is an OSError, so they have to be
+# converted, or they would end the program. Each compression has an error of its own; a Python that was
+# built without one of them has no such module.
+DAMAGED = (zipfile.BadZipFile, tarfile.TarError, EOFError, ValueError, struct.error)
+for _module, _name in (("zlib", "error"), ("lzma", "LZMAError"), ("compression.zstd", "ZstdError")):
+    try:
+        DAMAGED += (getattr(importlib.import_module(_module), _name),)
+    except ImportError:
+        pass
+
+
+class Member:
+    """A file in an archive, opened for reading. Damage in it is reported as an OSError.
+
+    Damage often shows only halfway or at the end, when the checksum turns out to be wrong. A layer
+    around the real file object f is the one place that sees all of that.
+    """
+
+    def __init__(self, f):
+        """f is the file object of zipfile, tarfile and so on."""
+        self.f = f
+
+    def read(self, n=-1):
+        """At most n bytes, or everything if n is -1."""
+        try:
+            return self.f.read(n)
+        except DAMAGED:
+            raise OSError(T("file is damaged or unreadable"))
+
+    def close(self):
+        """Close the real file."""
+        self.f.close()
+
+    def __enter__(self):
+        """For use with `with`."""
+        return self
+
+    def __exit__(self, *a):
+        """Close at the end of the `with`, also after an error."""
+        self.close()
+
 
 class Tree(FS):
     """Archive with its tree in memory.
@@ -475,7 +519,8 @@ class Tree(FS):
 
     def __init__(self, file, parent):
         """Open the archive file (a real, local path). parent is where it was opened from, see FS.parent."""
-        self.file, self.parent = file, parent
+        # The real path: a changed zip replaces its file, and that must not be a link to it.
+        self.file, self.parent = os.path.realpath(file), parent
         self.name = os.path.basename(file)
         self.reload()
 
@@ -543,7 +588,10 @@ class Tree(FS):
         e = self.stat(path)
         if e is None or e.isdir:
             raise FileNotFoundError(path)
-        return self.read(e)
+        try:
+            return Member(self.read(e))
+        except DAMAGED:
+            raise OSError(T("file is damaged or unreadable"))
 
     def _all(self, path):
         """Generate path and the paths of everything below it.
@@ -647,23 +695,39 @@ class ZipFS(Tree):
         return zi
 
     def put(self, path, src, size, mtime, mode):
-        """Add a file to the working copy; one with the same name is removed first."""
-        old = self.stat(path)
-        if old:
-            self.remove_tree([path])
+        """Add a file to the working copy, in place of one with the same name.
+
+        The old one is only removed when the new one is complete. After an error the working copy is as
+        it was, so the user can skip this file and go on with the others.
+        """
         zi = self._info(path, mtime, mode)
+        # The table of contents is at the end of the zip, and what is added is written over it. Keep it:
+        # putting it back in its place undoes everything.
+        with zipfile.ZipFile(self.work) as z:
+            start, count = z.start_dir, len(z.infolist())
+        with open(self.work, "rb") as f:
+            f.seek(start)
+            table = f.read()
         try:
-            # "a" appends. The size decides about the zip64 format, needed from 2 GiB on; it has to be
-            # chosen before the first byte is written. Choosing it from 1 GiB on leaves room for a file
-            # that grows.
-            with zipfile.ZipFile(self.work, "a") as z, z.open(zi, "w", force_zip64=size > 1 << 30) as f:
-                shutil.copyfileobj(src, f, 1 << 18)
-        except OSError:  # don't leave half a file behind
-            # What was written so far has become an item in the zip. Add it to the tree as well, so that
-            # remove_tree can take it out of both. After Cancelled this is not needed: then the caller
-            # does a rollback of everything.
-            self.add(path, Entry("", raw=zi.filename))
-            self.remove_tree([path])
+            # For a short time there can be two files with this name, about which zipfile gives a warning.
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                # "a" appends. The size decides about the zip64 format, needed from 2 GiB on; it has to be
+                # chosen before the first byte is written. Choosing it from 1 GiB on leaves room for a file
+                # that grows; one that still gets too large gives a RuntimeError.
+                try:
+                    with zipfile.ZipFile(self.work, "a") as z, z.open(zi, "w", force_zip64=size > 1 << 30) as f:
+                        shutil.copyfileobj(src, f, 1 << 18)
+                except RuntimeError as x:
+                    raise OSError(str(x))
+            if self.stat(path):
+                parts = self._parts(path)
+                self._rewrite(lambda n, i: n >= count or self._parts(i.filename) != parts)
+        except BaseException:
+            with open(self.work, "r+b") as f:
+                f.seek(start)
+                f.truncate()
+                f.write(table)
             raise
         self.add(path, Entry("", size, mtime, mode, raw=zi.filename))
 
@@ -676,21 +740,31 @@ class ZipFS(Tree):
             self.add(path, Entry("", isdir=True, mtime=time.time(), raw=zi.filename))
 
     def remove_tree(self, paths):
-        """Write the working copy again without the given paths and everything in them.
-
-        One pass for the whole list. Everything that stays is unpacked and packed again; that also means
-        that it fails in a zip with a password.
-        """
+        """Remove the given paths with everything in them, in one pass for the whole list."""
         # Names are compared in the form _parts gives them, so without "\", "." or a "/" at the end.
         # This way the original spelling in the zip does not matter.
         gone = {"/".join(self._parts(q)) for p in paths for q in self._all(p)}
+        self._rewrite(lambda n, i: "/".join(self._parts(i.filename)) not in gone)
+        # Now the same in memory: out of the parent folder, and the folder itself with all subfolders.
+        for p in paths:
+            d, n = posixpath.split(p)
+            self.dirs.get(d, {}).pop(n, None)
+            for q in [q for q in self.dirs if q == p or q.startswith(p + "/")]:
+                del self.dirs[q]
+
+    def _rewrite(self, keep):
+        """Write the working copy again with only the items for which keep(number, ZipInfo) is true.
+
+        Everything that stays is unpacked and packed again; that also means that it fails in a zip with a
+        password, or with damage in it. Then the working copy stays as it was.
+        """
         fd, new = tempfile.mkstemp(prefix=".qc-", suffix=".zip", dir=os.path.dirname(self.file))
         os.close(fd)
         try:
             with zipfile.ZipFile(self.work) as a, zipfile.ZipFile(new, "w") as b:
                 b.comment = a.comment
-                for i in a.infolist():
-                    if "/".join(self._parts(i.filename)) in gone:
+                for n, i in enumerate(a.infolist()):
+                    if not keep(n, i):
                         continue
                     # A folder has a name but no contents.
                     if i.is_dir():
@@ -702,8 +776,8 @@ class ZipFS(Tree):
                         # the reader has taken them over.
                         with a.open(i) as r, b.open(i, "w", force_zip64=i.file_size > 1 << 30) as w:
                             shutil.copyfileobj(r, w, 1 << 18)
-                    except RuntimeError as x:
-                        raise OSError(str(x))
+                    except (RuntimeError, *DAMAGED) as x:
+                        raise OSError(f"{i.filename}: {x}")
             # mkstemp makes files with mode 600; the zip has to keep its own permissions.
             shutil.copymode(self.file, new)
             os.replace(new, self.work)
@@ -711,12 +785,6 @@ class ZipFS(Tree):
             if os.path.exists(new):
                 os.unlink(new)
             raise
-        # Now the same in memory: out of the parent folder, and the folder itself with all subfolders.
-        for p in paths:
-            d, n = posixpath.split(p)
-            self.dirs.get(d, {}).pop(n, None)
-            for q in [q for q in self.dirs if q == p or q.startswith(p + "/")]:
-                del self.dirs[q]
 
 
 class TarFS(Tree):
@@ -728,17 +796,31 @@ class TarFS(Tree):
 
     def load(self):
         """Read all headers. For a compressed tar that means unpacking it once completely."""
+        # sizes: {name in the tar: size}, for hard links. links: the symbolic links.
+        sizes, links = {}, []
         # "r:*" recognises the compression by the contents, whatever the extension says.
         with tarfile.open(self.file, "r:*") as t:
             for m in t:
-                e = Entry("", m.size, m.mtime, m.mode & 0o7777, m.isdir(), uid=m.uname, gid=m.gname, raw=m.name)
+                # A hard link has no contents of its own: it names an earlier item, and has that size.
+                size = sizes[m.name] = sizes.get(m.linkname, 0) if m.islnk() else m.size
+                e = Entry("", size, m.mtime, m.mode & 0o7777, m.isdir(), uid=m.uname, gid=m.gname, raw=m.name)
                 # A tar stores the permissions apart from the file type; put them together as os.stat
                 # does. Links and special files get the type of a normal file here; symbolic links are
                 # marked below.
                 e.mode |= stat.S_IFDIR if m.isdir() else stat.S_IFREG
                 if m.issym():
                     e.islink, e.target = True, m.linkname
+                    links.append((posixpath.dirname(m.name), e))
                 self.add(m.name, e)
+        # A symbolic link is read as the file it points to, so it gets that size; that file can come
+        # later in the tar. One that leads to nothing in the tar is marked as broken.
+        for d, e in links:
+            target = "/" + "/".join(self._parts(posixpath.normpath(posixpath.join(d, e.target))))
+            to = self.stat(target)
+            if to is None:
+                e.broken = True
+            elif not to.isdir:
+                e.size = to.size
         # The open tarfile for read(), opened when the first file is needed.
         self.tar = None
 
@@ -750,8 +832,12 @@ class TarFS(Tree):
         """
         if self.tar is None:
             self.tar = tarfile.open(self.file, "r:*")
-        f = self.tar.extractfile(e.raw)
-        # extractfile gives None for what has no contents, such as a device or pipe.
+        # A link is followed. KeyError: to something that is not in the tar. RecursionError: in a circle.
+        try:
+            f = self.tar.extractfile(e.raw)
+        except (KeyError, RecursionError):
+            f = None
+        # extractfile itself gives None for what has no contents, such as a device or pipe.
         if f is None:
             raise OSError(T("{0}: not a regular file").format(e.name))
         return f
@@ -833,6 +919,7 @@ def petscii(b):
       0x41-0x5A    lower case letters (ASCII has the capitals there; 32 further are the small ones)
       0xC1-0xDA    capitals: 0x80 above their ASCII code
       0x2F         "/", which cannot be in a file name on Linux, so it becomes "-"
+      0x5C         the pound sign; ASCII has "\\" there, which would be taken for the end of a folder name
       0x20-0x5D    the rest is taken as in ASCII
       others       graphic and control characters without a simple counterpart: "_"
     """
@@ -844,6 +931,8 @@ def petscii(b):
             out.append(chr(c - 0x80))
         elif c == 0x2F:
             out.append("-")
+        elif c == 0x5C:
+            out.append("£")
         elif 0x20 <= c < 0x5E:
             out.append(chr(c))
         else:
@@ -1003,6 +1092,15 @@ class ShellFS(FS):
             raise OSError(r.stderr.decode("utf-8", "replace").strip()[-300:] or f"ssh: code {r.returncode}")
         return r.stdout
 
+    @staticmethod
+    def _kill(p):
+        """Stop the process p. False if that is not allowed: as root it no longer belongs to this user."""
+        try:
+            p.kill()
+            return True
+        except PermissionError:
+            return False
+
     def label(self, path):
         """The path with the name of the other side before it: host:/path."""
         return f"{self.host}:{path}"
@@ -1066,8 +1164,7 @@ class ShellFS(FS):
         """Same result as FS.tree, but with one command for the whole tree.
 
         Asking folder by folder would take a round trip for each. status is called once at the start, so
-        Esc cannot stop the command itself. Links are not followed. Special files keep the type letter
-        of find (p, s, b, c) as their kind.
+        Esc cannot stop the command itself. Links are not followed.
         """
         status(path)
         # find exits with 1 for a folder it may not read; those are in the list as "unreadable".
@@ -1086,8 +1183,13 @@ class ShellFS(FS):
             r"\( ! -type d -printf '%y\0%s\0%l\0%P\0' \) 2>/dev/null || [ $? = 1 ]"
         )
         f = text.decode("utf-8", "surrogateescape").split("\0")
+        out = {}
         # Four fields for each item: type, size, link target, path.
-        return {f[i + 3]: (f[i], f[i + 2] if f[i] == "l" else int(f[i + 1])) for i in range(0, len(f) - 4, 4)}
+        for kind, size, target, name in zip(*[iter(f)] * 4):
+            # Other types are the letters of find for a device, pipe or socket: p, s, b and c.
+            known = {"f": ("f", int(size)), "l": ("l", target), "unreadable": ("unreadable", 0)}
+            out[name] = known.get(kind, ("special", 0))
+        return out
 
     def sums(self, path, names, status):
         """The other side does the calculating, so the files themselves never travel.
@@ -1124,10 +1226,12 @@ class ShellFS(FS):
                     raise OSError(T("the connection was lost"))
             finally:
                 # Also after Esc, when status() raises Cancelled. If the process has ended already this
-                # does nothing.
-                p.kill()
+                # does nothing. One that may not be killed stops by itself, because nobody reads its
+                # output any more; waiting for that could take long.
+                killed = self._kill(p)
                 p.stdout.close()
-                p.wait()
+                if killed:
+                    p.wait()
         return out
 
     def stat(self, path):
@@ -1166,6 +1270,8 @@ class ShellFS(FS):
         t = shlex.quote(path + ".qc-part")
         # The permissions as octal digits, for chmod; 644 if they are unknown.
         m = f"{mode & 0o777 or 0o644:o}"
+        # A time of 0 means unknown: then it keeps the present time. ":" does nothing.
+        touch = f"touch -d @{int(mtime)} {t}" if mtime else ":"
         # The length check stops an aborted copy from replacing the destination.
         # A link stays a link: its target is written. An existing file keeps its owner, mode and
         # SELinux label (chcon); a new one gets the label that belongs to its place (restorecon).
@@ -1187,7 +1293,7 @@ class ShellFS(FS):
                 chown --reference="$d" {t} 2>/dev/null; chmod --reference="$d" {t}
                 chcon --reference="$d" {t} 2>/dev/null
             else chmod {m} {t}; fi
-            touch -d @{int(mtime)} {t} && mv -fT -- {t} "$d" || exit 1
+            {touch} && mv -fT -- {t} "$d" || exit 1
             [ -z "$(command -v restorecon)" ] || restorecon -- "$d" 2>/dev/null || :"""
         # Errors go to a file. With a pipe that nobody reads during the copy, both sides could end up
         # waiting for each other.
@@ -1200,7 +1306,13 @@ class ShellFS(FS):
             except BrokenPipeError:
                 pass  # ssh's error message follows below
             except BaseException:
-                p.kill()  # before closing: otherwise cat sees a normal end
+                # Before closing: otherwise cat sees a normal end. If it may not be killed, closing has
+                # to do, and then the length check refuses what is not complete.
+                if not self._kill(p):
+                    try:
+                        p.stdin.close()
+                    except OSError:
+                        pass
                 p.wait()
                 try:
                     self.run(f"rm -f {t}")
@@ -1339,7 +1451,8 @@ class SudoFS(ShellFS):
 # Extensions by the class that can open them, in lower case. All of these are zips inside, also the
 # documents of office programs. panel.py uses the sets for the colour of archives as well.
 ZIP = {"zip", "jar", "war", "apk", "epub", "cbz", "odt", "ods", "odp", "docx", "xlsx", "pptx", "whl", "xpi"}
-BROWSE_ZIP = {"zip", "jar", "war", "apk", "cbz", "whl", "xpi"}  # Enter opens these as a folder
+# Enter opens these as a folder; the others, such as documents, with their own program.
+BROWSE_ZIP = {"zip", "jar", "war", "apk", "cbz", "whl", "xpi"}
 # Short forms; names such as x.tar.gz are recognised in archive_kind.
 TAR = {"tar", "tgz", "tbz", "tbz2", "txz", "tzst"}
 # For these the program 7z must be installed.
@@ -1356,7 +1469,10 @@ def archive_kind(name):
     # The extension is what follows the last dot. In "x.tar.gz" that is only "gz", and a single
     # compressed file has that too, so the double extensions are checked in full.
     n = name.lower()
-    ext = n.rpartition(".")[2]
+    _, dot, ext = n.rpartition(".")
+    # A file that is just called "zip" has no extension.
+    if not dot:
+        return None
     if ext in TAR or n.endswith((".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst")):
         return TarFS
     if ext in ZIP:
@@ -1384,7 +1500,8 @@ def open_archive(fs, path, parent):
         kind = type(kind.__name__, (kind,), {"writable": False})  # a copy: don't write to it
     try:
         return kind(path, parent)
-    except (zipfile.BadZipFile, tarfile.TarError, EOFError, ValueError) as e:
+    # RuntimeError: a zip that needs a newer version of the format.
+    except (RuntimeError, *DAMAGED) as e:
         raise OSError(T("cannot read archive: {0}").format(e))
 
 

@@ -203,6 +203,7 @@ TEXT = {
     "Archive (without extension):": "Arşiv (uzantısız):",
     "Type:": "Tür:",
     "7z returned error code {0}": "7z hata kodu döndürdü: {0}",
+    "Not in the archive:": "Arşivde yok:",
     "Unpack": "Aç",
     "{0} archive(s)": "{0} arşiv",
     "To:": "Hedef:",

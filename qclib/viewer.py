@@ -23,7 +23,7 @@ import os
 import re
 
 from .i18n import T
-from .term import Mouse, clean, cut, cwidth, fit, commas, ui
+from .term import Mouse, clean, commas, cut, cwidth, drop, fit, swidth, ui
 from .widgets import choose, error, form, prompt
 
 # Encodings to choose from with F8. UTF-16 is not offered there: a file that starts with its byte
@@ -212,6 +212,10 @@ _PET = {
 }
 
 
+# Characters of the C64 that differ from ASCII.
+_SIGN = {92: "£", 94: "↑", 95: "←", 255: "π"}
+
+
 def basic_list(data):
     """BASIC listing of a PRG, or None if it is not BASIC.
 
@@ -250,8 +254,10 @@ def basic_list(data):
                 rem = c == 143  # 143 is REM
             elif c in _PET:
                 s += _PET[c]
+            elif c in _SIGN:
+                s += _SIGN[c]
             elif 32 <= c < 96:
-                s += "π" if c == 94 and quote else chr(c)
+                s += chr(c)
             # All other bytes as their code, such as {$a0}.
             else:
                 s += f"{{${c:02x}}}"
@@ -326,9 +332,10 @@ class Viewer:
             try:
                 head.decode()
             except UnicodeDecodeError as e:
-                # No valid UTF-8, so probably an older Western encoding. But an error in the last few
-                # bytes can also be a character that was cut in two at 4096, and does not count.
-                if e.start < len(head) - 4:
+                # No valid UTF-8, so probably an older Western encoding. But if there is more than these
+                # 4 KB, an error in the last few bytes can also be a character that was cut in two, and
+                # does not count.
+                if e.start < len(head) - 4 or len(data) <= len(head):
                     self.enc = "cp1252"
         self.hex = start_hex if start_hex is not None else b"\0" in head  # a zero byte does not occur in text
         # A C64 program. "~2" is what the disk image reader adds to a second file of the same name.
@@ -511,17 +518,16 @@ class Viewer:
                 if "\t" in t:
                     out, c0 = "", col + self.left
                     for ch in t:
-                        out += " " * (8 - (c0 + len(out)) % 8) if ch == "\t" else ch
+                        out += " " * (8 - (c0 + swidth(out)) % 8) if ch == "\t" else ch
                     t = out
                 t = clean(t)
                 # Drop what is to the left of the visible part.
                 if col < 0:
-                    k = min(len(t), -col)
-                    t, col = t[k:], col + k
+                    t, col = drop(t, -col), min(0, col + swidth(t))
                 if t and 0 <= col < w:
                     t = cut(t, w - col)
                     ui.put(y, x + col, t, sty)
-                col += len(t) if t.isascii() else sum(map(cwidth, t))
+                col += swidth(t)
 
     def draw_hex(self, y, x, h, w):
         """Draw the hex view: the offset, the bytes as hex numbers, and the same bytes as characters."""
@@ -598,9 +604,11 @@ class Viewer:
                 return
             try:
                 # Hex bytes such as "A9 00", or text in the encoding of the file. A regular expression
-                # is always text. A character that does not exist in the encoding gives a ValueError.
-                pat = bytes.fromhex(v["q"]) if v["hex"] and not v["re"] else v["q"].encode(self.enc)
-                self.pat = re.compile(pat if v["re"] else re.escape(pat), 0 if v["case"] else re.I)
+                # is always text. A character that does not exist in the encoding gives a ValueError. For
+                # hex bytes capitals always matter: 41 must not find 61.
+                exact = v["hex"] and not v["re"]
+                pat = bytes.fromhex(v["q"]) if exact else v["q"].encode(self.enc)
+                self.pat = re.compile(pat if v["re"] else re.escape(pat), 0 if v["case"] or exact else re.I)
             except (ValueError, re.error) as e:
                 return error(T("Invalid search term: {0}").format(e))
             self.hit = None  # a new pattern starts at the top of the screen
@@ -664,7 +672,7 @@ class Viewer:
             # always is.
             self.top = self.line_start(self.top) if not self.hex else self.top
         elif k in ("f4", "h"):
-            if self.basic:  # hex always shows the real bytes
+            if self.basic:  # hex shows the bytes of the program, not those of the listing
                 self.basic, self.data, self.lang, self.top = None, self.raw, None, 0
                 self.hit = None
             self.hex = not self.hex
@@ -676,7 +684,8 @@ class Viewer:
             # last one has to go through the file from the start.
             try:
                 if s and s.endswith("%"):
-                    self.top = self.line_start(len(self.data) * min(100, max(0, int(s[:-1]))) // 100)
+                    self.top = len(self.data) * min(100, max(0, int(s[:-1]))) // 100
+                    self.top = self.top - self.top % 16 if self.hex else self.line_start(self.top)
                 elif s and s.lower().startswith("0x"):
                     self.top = min(int(s, 16), max(0, len(self.data) - 1))
                     self.top = self.top - self.top % 16 if self.hex else self.line_start(self.top)

@@ -203,6 +203,7 @@ TEXT = {
     "Archive (without extension):": "आर्काइव (एक्सटेंशन के बिना):",
     "Type:": "प्रकार:",
     "7z returned error code {0}": "7z ने त्रुटि कोड {0} लौटाया",
+    "Not in the archive:": "आर्काइव में नहीं है:",
     "Unpack": "अनपैक करें",
     "{0} archive(s)": "{0} आर्काइव",
     "To:": "गंतव्य:",

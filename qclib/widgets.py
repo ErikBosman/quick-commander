@@ -23,12 +23,11 @@ Dialogs can be opened from within a dialog; each one is just another layer on th
 of this runs in the main thread. Only the function given to busy() runs in another one.
 """
 
-import textwrap
 import threading
 import time
 
 from .i18n import T
-from .term import Mouse, Paste, clean, cut, fit, swidth, ui
+from .term import Mouse, Paste, clean, cut, cwidth, fit, swidth, ui
 
 # Earlier input per kind of field: name -> list, newest first. The name (such as "search" or
 # "cmd") is chosen by the caller, so fields that ask for the same thing share their history. The
@@ -49,6 +48,26 @@ def remember(name, text):
             h.remove(text)
         h.insert(0, text)
         del h[100:]
+
+
+def wrap(s, w):
+    """Divide one line of text over rows of at most w columns. Always at least one row.
+
+    The module textwrap counts characters, and Chinese, Japanese and Korean ones take two columns
+    each. Those can be split anywhere; other text at a space, or in a word that is too long by itself.
+    Spaces at the start of the line stay, because some texts use them to indent.
+    """
+    out = []
+    while swidth(s) > w:
+        # At least one character, or it would never end in a very narrow window.
+        i = len(cut(s, w)) or 1
+        if s[i] != " " and cwidth(s[i]) < 2 and s[:i].strip():
+            # Go back to behind the last space, unless that is part of the indentation.
+            j = s.rfind(" ", 0, i) + 1
+            i = j if s[:j].strip() else i
+        out.append(s[:i])
+        s = s[i:].lstrip(" ")
+    return [*out, s]
 
 
 class Edit:
@@ -236,11 +255,8 @@ class Form:
         for it in items:
             kind = it[0]
             if kind == "text":
-                # Wrap every line of the text separately: wrap() would join them. Spaces at the
-                # edge of a line are kept, because some texts use them to indent. An empty line gives
-                # an empty list, and must still be an empty row.
                 for line in it[1].split("\n"):
-                    for l in textwrap.wrap(clean(line), iw, drop_whitespace=False) or [""]:
+                    for l in wrap(clean(line), iw):
                         self.rows.append(("text", l))
             elif kind == "sep":
                 self.rows.append(("sep",))

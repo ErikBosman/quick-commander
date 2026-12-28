@@ -72,14 +72,22 @@ def trash(path):
     Returns (new place, info file, original path): exactly the form that undo.py needs to take it back.
     Raises OSError if it cannot be done; then the file is still in its old place.
     """
+    # Without links in the folders above it, but the file itself may be a link: that is what goes. A link
+    # in between could lead to another disk, and then the search for the top of that disk would go wrong.
     path = os.path.abspath(path)
+    path = os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
     t, top = _trash_dir(path)
     os.makedirs(t + "/files", 0o700, exist_ok=True)
     os.makedirs(t + "/info", 0o700, exist_ok=True)
     # Find a free name: "name", then "name.2", "name.3" and so on.
     base, n = os.path.basename(path), 1
     while True:
-        name = base if n == 1 else f"{base}.{n}"
+        num = "" if n == 1 else f".{n}"
+        # A name can have 255 bytes, and the info file adds ".trashinfo" to it (10 bytes). A longer one is
+        # shortened; the real name is in the info file. "ignore" drops half a character at the end.
+        room = 245 - len(num)
+        long = os.fsencode(base)
+        name = (base if len(long) <= room else long[:room].decode("utf-8", "ignore")) + num
         info, dst = f"{t}/info/{name}.trashinfo", f"{t}/files/{name}"
         n += 1
         # Something with that name is in the trash already; do not overwrite it.

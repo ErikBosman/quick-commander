@@ -19,16 +19,20 @@ same marks.
 
 import importlib
 
-# Code -> name in the language itself, so that people recognise their own language in the list
+# Code (with the country after it for a variant) -> name in the language itself, so that people recognise their own language in the list
 # even when the present one means nothing to them. The order is the order of the menu.
 LANGUAGES = {
     "en": "English",
     "nl": "Nederlands",
+    "fy": "Frysk",
+    "gos": "Grunnegs",
     "es": "Español",
+    "es_AR": "Español (Argentina)",
     "fr": "Français",
     "de": "Deutsch",
     "it": "Italiano",
     "pt": "Português",
+    "pt_BR": "Português (Brasil)",
     "pl": "Polski",
     "tr": "Türkçe",
     "id": "Bahasa Indonesia",
@@ -40,15 +44,17 @@ LANGUAGES = {
     "ko": "한국어",
     "hi": "हिन्दी",
     "ar": "العربية",
+    "tlh": "tlhIngan Hol",
 }
 # How each language writes numbers and dates; the rest use 1.000 and 31/12/2026.
-THOUSANDS = dict.fromkeys(("en", "zh", "ja", "ko", "hi", "ar"), ",") | dict.fromkeys(("fr", "pl", "ru", "uk"), " ")
+THOUSANDS = dict.fromkeys(("en", "zh", "ja", "ko", "hi", "ar"), ",")
+THOUSANDS |= dict.fromkeys(("fr", "pl", "pt", "ru", "uk"), " ")
 # Patterns for time.strftime(); see date_format().
 DATES = {
     **dict.fromkeys(("en", "ko"), "%Y-%m-%d"),
     **dict.fromkeys(("zh", "ja"), "%Y/%m/%d"),
     **dict.fromkeys(("de", "pl", "tr", "ru", "uk"), "%d.%m.%Y"),
-    "nl": "%d-%m-%Y",
+    **dict.fromkeys(("nl", "fy", "gos"), "%d-%m-%Y"),
 }
 # The present language and its dictionary. A dictionary that is changed, instead of two global
 # variables, so that no function needs a `global` statement.

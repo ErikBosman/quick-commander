@@ -24,7 +24,7 @@ from unittest import mock
 
 # Test the code next to this folder, not a version that is installed.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from qclib import ops, term, tools, trashbin, undo, vfs, viewer, widgets  # noqa: E402
+from qclib import i18n, ops, term, tools, trashbin, undo, vfs, viewer, widgets  # noqa: E402
 from qclib.editor import Editor, write_file  # noqa: E402
 from qclib.panel import Panel, Tab, natural  # noqa: E402
 from qclib.vfs import LOCAL  # noqa: E402
@@ -155,6 +155,39 @@ class Copy(Base):
         os.symlink("f", self.p("a/s/l"))  # copy over a link's own target
         self.job("copy", LOCAL, [self.p("a/s/f")], LOCAL, self.p("a/s/l"), into=False, answers=["over", "skip"])
         self.assertEqual(self.r("a/s/f"), b"1")
+
+    def test_two_names_of_one_file(self):
+        """A symbolic or hard link and its own target: whatever the user answers, the contents stay.
+
+        Appending would read what it has just written, for ever. Overwriting would leave a link to
+        itself. And renaming one hard link to the other does nothing, but claims that it did.
+        """
+        f = self.w("b/f", "data")
+        os.mkdir(self.p("a"))
+        for link, kind, answer in itertools.product((os.symlink, os.link), ("copy", "move"), ("over", "append")):
+            link(f, self.p("a/f"))
+            self.job(kind, LOCAL, [self.p("a/f")], LOCAL, self.p("b"), answers=[answer, "skip"])
+            self.assertEqual(self.asked[-1][0], "error")
+            self.assertFalse(os.path.islink(f))
+            self.assertEqual((self.r("b/f"), self.r("a/f"), undo.STACK), (b"data", b"data", []))
+            os.unlink(self.p("a/f"))
+        # Two links to the same file, on the other hand, can replace each other. Appending can't.
+        os.symlink(f, self.p("a/l"))
+        os.symlink(f, self.p("b/l"))
+        self.job("copy", LOCAL, [self.p("a/l")], LOCAL, self.p("b"), answers=["append", "over"])
+        self.assertEqual([q[0] for q in self.asked], ["exists", "error"])
+        self.job("copy", LOCAL, [self.p("a/l")], LOCAL, self.p("b"), answers=["over"])
+        self.assertEqual((self.r("b/f"), os.readlink(self.p("b/l"))), (b"data", f))
+
+    def test_trash_names(self):
+        """A name of the maximum length, and a file reached through a linked folder."""
+        name = "é" * 127
+        self.w("real/" + name, "1")
+        os.symlink("real", self.p("link"))
+        self.job("trash", LOCAL, [self.p("link", name)])
+        self.assertIsNone(self.job("trash", LOCAL, []).error)
+        self.assertEqual(os.listdir(self.p("real")), [])
+        self.assertEqual((self.undo(), self.r("real", name)), (1, b"1"))
 
     def test_move_merge_partial(self):
         """Moving into an existing folder merges; what is skipped stays at the source, so the source
@@ -438,6 +471,53 @@ class Archives(Base):
         self.assertEqual(self.r("z.zip"), before)
         self.assertTrue(os.path.exists(self.p("n1")))
 
+    def test_zip_overwrite_fails(self):
+        """If the new file can't be read to its end and the user skips it, the old one is still in the zip."""
+        z = self.zip()
+        self.w("n1", "1")
+        self.w("top", "new")
+        read = ops._Reader.read
+
+        def fail(r, n=-1):
+            """Fails for the file "top" only, after its first block."""
+            b = read(r, n)
+            if b == b"" and r.job.cur.endswith("top"):
+                raise OSError(errno.EIO, "I/O error")
+            return b
+
+        with mock.patch.object(ops._Reader, "read", fail):
+            self.job("copy", LOCAL, [self.p("top"), self.p("n1")], z, "/", answers=["over", "skip"])
+        with zipfile.ZipFile(self.p("z.zip")) as q:
+            self.assertIsNone(q.testzip())
+            self.assertEqual((q.read("top"), q.read("n1"), len(q.namelist())), (b"t", b"1", 4))
+
+    def test_zip_through_link(self):
+        """Changing a zip through a link changes the real zip and leaves the link."""
+        self.zip()
+        os.symlink("z.zip", self.p("l.zip"))
+        z = vfs.open_archive(LOCAL, self.p("l.zip"), None)
+        self.job("delete", z, ["/top"])
+        self.assertTrue(os.path.islink(self.p("l.zip")))
+        with zipfile.ZipFile(self.p("z.zip")) as q:
+            self.assertNotIn("top", q.namelist())
+
+    def test_tar_links(self):
+        """A hard link has the size and contents of its target; a link to nothing is an ordinary error."""
+        os.mkdir(self.p("s"))
+        self.w("s/f", "12345")
+        os.link(self.p("s/f"), self.p("s/h"))
+        os.symlink("f", self.p("s/l"))
+        os.symlink("gone", self.p("s/x"))
+        with tarfile.open(self.p("t.tar"), "w") as t:
+            t.add(self.p("s"), "s")
+        fs = vfs.open_archive(LOCAL, self.p("t.tar"), None)
+        for n in "fhl":
+            with fs.open("/s/" + n) as f:
+                self.assertEqual((fs.stat("/s/" + n).size, f.read()), (5, b"12345"))
+        self.assertTrue(fs.stat("/s/x").broken)
+        with self.assertRaises(OSError):
+            fs.open("/s/x")
+
     def test_tar_and_7z(self):
         """Read tar and, if 7z is installed, 7z files."""
         self.w("s/d/f", "content")
@@ -449,7 +529,8 @@ class Archives(Base):
             files.append("t.7z")
         for n in files:
             fs = vfs.open_archive(LOCAL, self.p(n), None)
-            self.assertEqual(fs.open("/s/d/f").read(), b"content")
+            with fs.open("/s/d/f") as f:
+                self.assertEqual(f.read(), b"content")
             self.job("copy", fs, ["/s"], LOCAL, self.p("out-" + n), answers=["abort"], into=False)
             self.assertEqual(self.r("out-" + n, "d/f"), b"content")
 
@@ -459,6 +540,28 @@ class Archives(Base):
             self.w(n, "garbage")
             with self.assertRaises(OSError):
                 vfs.open_archive(LOCAL, self.p(n), None)
+
+    def test_damaged_inside(self):
+        """Damage that only shows while unpacking is a normal error too; each compression has its own kind.
+
+        Not gz: that only has a checksum at its very end, which reading one file does not reach.
+        """
+        with zipfile.ZipFile(self.p("a.zip"), "w") as z:
+            z.writestr("f", b"hello hello")
+        self.w("a.zip", self.r("a.zip").replace(b"hello hello", b"hellO hello"))
+        with self.assertRaises(OSError):
+            vfs.materialize(vfs.open_archive(LOCAL, self.p("a.zip"), None), "/f")
+        for kind in ("xz", "bz2"):
+            self.w("big", os.urandom(300000))
+            with tarfile.open(self.p("t.tar." + kind), "w:" + kind) as t:
+                t.add(self.p("big"), "big")
+                t.add(self.p("big"), "big2")
+            data = bytearray(self.r("t.tar." + kind))
+            data[len(data) // 2] ^= 255
+            self.w("t.tar." + kind, bytes(data))
+            with self.assertRaises(OSError):
+                vfs.materialize(vfs.open_archive(LOCAL, self.p("t.tar." + kind), None), "/big2")
+        self.assertIsNone(vfs.archive_kind("zip"))
 
     def test_d64(self):
         """Build a small Commodore 1541 disk image by hand and read it.
@@ -551,11 +654,17 @@ class Rest(Base):
             (b"\x1b[13;5u", ["c-enter"]),
         ):
             self.assertEqual(keys(b), want)
+        # The extra mouse buttons and the wheel to the side do nothing.
+        self.assertEqual(keys(b"\x1b[<128;5;3M\x1b[<66;5;3Mx"), ["x"])
         p = term.KeyParser()
         p.feed(b"\x1b[200~a\r")
         self.assertIsNone(p.next())
         p.feed(b"b\x1b[201~")
         self.assertEqual(p.next().text, "a\nb")
+        p.feed(b"\x1b[200~lost")  # no end marker: after a while it counts as finished
+        self.assertIsNone(p.next(True))
+        p.fed -= 5
+        self.assertEqual(p.next(True).text, "lost")
         p.feed(b"\x1b[<0;5;3M")
         m = p.next()
         self.assertEqual((m.kind, m.x, m.y), ("down", 4, 2))
@@ -597,6 +706,40 @@ class Rest(Base):
         self.assertEqual(self.r("f"), b"through link")
         self.assertTrue(os.path.islink(self.p("l")))
 
+    def test_editor_replace(self):
+        """Replacing one by one with a line break in it, and everything at once; an empty match is passed over."""
+        e = Editor(self.w("f", "a,b,c\nd,e"))
+        v = {"q": ",", "r": r"\n", "re": True, "case": True, "ask": True}
+        with mock.patch("qclib.editor.form", return_value=v), mock.patch("qclib.editor.ui"):
+            with mock.patch("qclib.editor.ask", side_effect=[0, 1, 0]):
+                e.replace_dialog()
+            self.assertEqual(e.lines, ["a", "b,c", "d", "e"])
+            v.update(q="nothing", ask=False)
+            steps = len(e.undo)
+            with mock.patch("qclib.editor.error") as error:
+                e.replace_dialog()
+            self.assertEqual((len(e.undo), error.call_count), (steps, 1))
+        e = Editor(self.w("g", "ab xx"))
+        e.pat = re.compile("x*")
+        self.assertEqual(e.next_match(0, 0).span(), (3, 5))
+
+    def test_editor_delete_line(self):
+        """Ctrl+Y ends the selection: what is typed next must not delete a piece of text."""
+        e = Editor(self.w("f", "one\ntwo\nthree"))
+        e.key("c-end")
+        e.key("s-up")
+        e.key("c-y")
+        e.key("x")
+        self.assertEqual(e.lines, ["one", "xthree"])
+
+    def test_wide_text(self):
+        """Scrolling and wrapping count columns, not characters."""
+        self.assertEqual([term.drop("日本x", n) for n in range(6)], ["日本x", " 本x", "本x", " x", "x", ""])
+        self.assertEqual(widgets.wrap("日本語日本語", 5), ["日本", "語日", "本語"])
+        self.assertEqual(widgets.wrap("  one two three", 9), ["  one two", "three"])
+        self.assertEqual(widgets.wrap("", 9), [""])
+        self.assertEqual((term.human(1023.8 * 1024), term.when(1e30, "%Y")), ("1.0 M", "?"))
+
     def test_viewer(self):
         """Scrolling up gives exactly the same lines as scrolling down; BASIC listings; colouring never
         changes the text.
@@ -621,8 +764,34 @@ class Rest(Base):
         v = {"mask": "[N]", "find": "", "repl": "", "start": "1", "mode": 0, "re": False, "case": False}
         f = lambda n, **k: tools.new_names(n, {**v, **k})
         self.assertEqual(f(["a.b.txt", "c"], mask="[N]-[C].[E]", start="08"), ["a.b-08.txt", "c-09"])
+        self.assertEqual(f(["foo.", "foo"], mask="[N].[E]"), ["foo.", "foo"])
         self.assertEqual(f(["foto1.JPG"], mask="[N1-2].[E]", mode=1), ["fo.jpg"])
         self.assertEqual(f(["x_1.t"], mask="[N].[E]", find=r"(\w)_(\d)", repl=r"\2\1", re=True), ["1x.t"])
+
+    def test_multi_rename_fails(self):
+        """If a step fails halfway, every file gets its old name back and nothing is overwritten."""
+        for n in "abc":
+            self.w("d/" + n, n)
+        new = lambda names, v: ["b", "c", "a"]
+        rename, calls = os.rename, []
+
+        def fail(a, b):
+            """The fifth renaming fails: then one or two files have their new name already."""
+            calls.append(a)
+            if len(calls) == 5:
+                raise OSError(errno.EIO, "I/O error")
+            rename(a, b)
+
+        with (
+            mock.patch.multiple(tools, form=mock.Mock(return_value={"x": 1}), new_names=new, error=mock.DEFAULT),
+            mock.patch.object(tools, "choose", return_value=(0, None)),
+        ):
+            with mock.patch.object(os, "rename", fail):
+                tools.multi_rename(self.p("d"), ["a", "b", "c"])
+            self.assertEqual([self.r("d", n) for n in "abc"], [b"a", b"b", b"c"])
+            self.assertEqual((sorted(os.listdir(self.p("d"))), undo.STACK), (["a", "b", "c"], []))
+            tools.multi_rename(self.p("d"), ["a", "b", "c"])
+        self.assertEqual([self.r("d", n) for n in "abc"], [b"c", b"a", b"b"])
 
     def test_panel(self):
         """Hidden files, going up puts the cursor on the old folder, and a folder that disappears or doesn't exist."""
@@ -676,6 +845,17 @@ class Extras(Base):
         os.chmod(bad, 0o755)
         run("config", "core.fsmonitor", bad)
         git._read(self.t)
+        self.assertFalse(os.path.exists(self.p("ran")))
+        # The same for a program that checks signatures, which the log would start for a signed commit.
+        run("-c", "core.fsmonitor=false", "add", "f")
+        who = "x <x@x> 1 +0000"
+        text = f"tree {git.run(self.t, 'write-tree').strip()}\nauthor {who}\ncommitter {who}\n"
+        text += "gpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\nmessage\n"
+        self.w("commit", text)
+        run("update-ref", "HEAD", git.run(self.t, "hash-object", "-t", "commit", "-w", self.p("commit")).strip())
+        run("config", "gpg.program", bad)
+        run("config", "log.showSignature", "true")
+        self.assertIn("message", git.run(self.t, "log"))
         self.assertFalse(os.path.exists(self.p("ran")))
         run("config", "filter.x.clean", bad)
         git._read(self.t)
@@ -822,7 +1002,7 @@ def key_tables(lang="en", main="Main screen"):
     After changing help.py, paste the new result between the two marks in the manual.
     A * would start bold text, so it gets a backslash; chr(92) is that backslash.
     """
-    from qclib import help, i18n
+    from qclib import help
 
     i18n.use(lang)
     T, out = i18n.T, ""
@@ -847,8 +1027,10 @@ class Docs(unittest.TestCase):
         "fr": ("docs/fr", "Écran principal"),
         "de": ("docs/de", "Hauptbildschirm"),
     }
-    FOLDERS = ("docs", "docs/fr", "docs/de", "docs/tlh")
-    PAGES = ("README.md", *(f"{d}/{page}.md" for d in FOLDERS for page in ("install", "manual")))
+    FOLDERS = ("docs", "docs/fr", "docs/de")
+    # The guide of one page, in every language of the program but Klingon.
+    GUIDES = {code: f"docs/quick/{code}.md" for code in i18n.LANGUAGES if code != "tlh"}
+    PAGES = ("README.md", *(f"{d}/{page}.md" for d in FOLDERS for page in ("install", "manual")), *GUIDES.values())
 
     def text(self, page):
         """Contents of a page."""
@@ -866,6 +1048,23 @@ class Docs(unittest.TestCase):
         english = blocks("docs/install.md")
         for folder in self.FOLDERS[1:]:
             self.assertEqual(blocks(folder + "/install.md"), english, folder)
+
+    def test_guides(self):
+        """The quick guides have the same commands and keys, link to all others, and name the menus as QC does."""
+        code = lambda t: (re.findall(r"^```sh\n(.*?)^```", t, re.S | re.M), sorted(re.findall(r"(?<!`)`[^`\n]+`", t)))
+        keys = lambda t: len(re.findall(r"^\| .* \|$", t, re.M))
+        english = self.text(self.GUIDES["en"])
+        for lang, page in self.GUIDES.items():
+            text = self.text(page)
+            self.assertEqual((code(text), keys(text)), (code(english), keys(english)), page)
+            line = " · ".join(
+                f"**{n}**" if c == lang else f"[{n}]({c}.md)" for c, n in i18n.LANGUAGES.items() if c != "tlh"
+            )
+            self.assertIn(line, text, page)
+            i18n.use(lang)
+            self.addCleanup(i18n.use, "en")
+            for name in ("Options", "Language…", "SSH connection…"):
+                self.assertIn(i18n.T(name), " ".join(text.split()), page)  # a name can be split over two lines
 
     def test_links(self):
         """Every link and picture inside the documentation leads somewhere, also to the right heading."""
@@ -934,7 +1133,6 @@ class Translations(unittest.TestCase):
         texts are joined together; and labels that fit on a function key.
         """
         import importlib
-        from qclib import i18n
 
         keys = self.keys()
         self.assertGreater(len(keys), 350)

@@ -27,6 +27,7 @@ Blocks of 1 << 20 bytes (1 MiB) are used for reading everywhere: large enough to
 small enough to react to Esc quickly and to handle files bigger than the memory.
 """
 
+import errno
 import grp
 import hashlib
 import os
@@ -35,7 +36,9 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tarfile
+import tempfile
 import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -43,7 +46,7 @@ from concurrent.futures import ThreadPoolExecutor
 from . import ops, undo
 from .i18n import T
 from .panel import OPT, date, match, natural, owner
-from .term import commas, fit, fit_mid, human, swidth, ui
+from .term import commas, fit, fit_mid, human, swidth, ui, when
 from .vfs import LOCAL
 from .viewer import Viewer
 from .widgets import ask, busy, choose, error, form, message, modal, prompt
@@ -333,7 +336,8 @@ def differences(left, right, task):
     x, y = both_sums(left, right, names, task)
     out = []
     # The order of the tests matters: first whether both exist and could be listed, then
-    # kind, size and link target, and only then the contents. Something that could not be
+    # kind, size and link target, and only then the contents. Of a device, pipe or socket only
+    # the kind counts. Something that could not be
     # read is reported as such and never counted as equal, because the question is whether
     # a copy is complete.
     for n in sorted(set(a) | set(b), key=natural):
@@ -521,7 +525,7 @@ def sync_dirs(a, b):
     differences with a proposed action, let the user change it (SyncWin), and after a final
     question start a job (ops.py) that copies and moves files to the trash.
 
-    Only normal files and links to files are compared. Folders are made when a file in them
+    Only normal files and links are compared; a link is copied as a link. Folders are made when a file in them
     is copied; empty ones are not copied, and folders are never deleted.
 
     Returns what ops.start() returns, or None if nothing was started.
@@ -572,7 +576,8 @@ def sync_dirs(a, b):
             if not v["hidden"]:
                 dirs[:] = [n for n in dirs if not n.startswith(".")]
             task.status(d)
-            for n in files:
+            # os.walk counts a link to a folder as a folder, but does not go into it.
+            for n in files + [n for n in dirs if os.path.islink(os.path.join(d, n))]:
                 if v["hidden"] or not n.startswith("."):
                     p = os.path.join(d, n)
                     st = os.lstat(p)
@@ -587,12 +592,20 @@ def sync_dirs(a, b):
         for rel in sorted(set(l) | set(r), key=natural):
             x, y = l.get(rel), r.get(rel)
             if x and y:
+                p, q = os.path.join(a, rel), os.path.join(b, rel)
+                # Links are compared by where they point to. Their times mean nothing, and what is at the
+                # other end does not matter; it may not even exist.
+                links = [stat.S_ISLNK(s.st_mode) for s in (x, y)]
+                if all(links) and os.readlink(p) == os.readlink(q):
+                    continue
                 # d is how many seconds the left one is newer. Up to 2 seconds counts as the
                 # same time, because FAT keeps times in steps of 2 seconds.
                 d = x.st_mtime - y.st_mtime
-                if v["content"]:
+                if any(links):
+                    pass  # different: another target, or a link and a file
+                elif v["content"]:
                     task.status(rel)
-                    if x.st_size == y.st_size and same_content(os.path.join(a, rel), os.path.join(b, rel)):
+                    if x.st_size == y.st_size and same_content(p, q):
                         continue
                 elif abs(d) <= 2 and x.st_size == y.st_size:
                     continue
@@ -668,9 +681,9 @@ def new_names(names, v):
     for i, n in enumerate(names):
         # Split at the last dot. Nothing before it means a name without a dot, or one such as
         # .bashrc: then all of it is the name and there is no extension.
-        root, _, ext = n.rpartition(".")
+        root, dot, ext = n.rpartition(".")
         if not root:
-            root, ext = n, ""
+            root, dot, ext = n, "", ""
         if rx:
             root = rx.sub(rep, root)
 
@@ -688,14 +701,16 @@ def new_names(names, v):
             # Part of the name, counted from 1: N2 is one character, N2-5 from the second up
             # to and including the fifth, N2- from the second to the end.
             a, _, b = t[1:].partition("-")
+            if int(a) < 1:
+                raise ValueError(m[0])
             return root[int(a) - 1 : int(b) if b else (len(root) if "-" in t else int(a))]
 
         # Between square brackets: N with a number and perhaps a dash and a second number, or
         # one of the letters N, E, C, D. Everything is replaced in one go, so codes that
         # happen to be in a file name are not replaced again.
         s = re.sub(r"\[(N\d+(?:-\d*)?|[NECD])\]", sub, v["mask"])
-        # The mask "[N].[E]" would leave a dot at the end of a name without extension.
-        if not ext and s.endswith("."):
+        # The mask "[N].[E]" would leave a dot at the end of a name without one.
+        if not dot and s.endswith("."):
             s = s[:-1]
         s = [s, s.lower(), s.upper(), s[:1].upper() + s[1:].lower()][v["mode"]]
         out.append(s)
@@ -765,38 +780,45 @@ def multi_rename(path, names):
         if bad:
             error(T("Some names are duplicate, already exist or are invalid. Adjust the mask."))
             continue
+
         # in two steps, so that a→b and b→a work together
         # First everything gets a temporary name, which makes all old names free, and then the
         # new one. os.rename replaces an existing file without asking, so going straight from
         # a to b would lose the old b. The process number keeps the temporary names apart from
         # those of another running copy of the program.
-        #   done   [(temporary name, old name)] of what has a temporary name at this moment
-        #   ready  [(new path, None, old path)] of what is finished, in the form undo.py uses;
-        #          None is there because no trash is involved
-        done, ready = [], []
+        def rename(a, b):
+            """Rename a to b in this folder; an error if b exists, for example since the check above."""
+            a, b = os.path.join(path, a), os.path.join(path, b)
+            if os.path.lexists(b):
+                raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), b)
+            os.rename(a, b)
+
+        # steps: every renaming that was carried out, as (from, to).
+        temps, steps = [f".qc-rename-{os.getpid()}-{k}" for k in range(len(todo))], []
         try:
-            for k, (a, _) in enumerate(todo):
-                t = f".qc-rename-{os.getpid()}-{k}"
-                os.rename(os.path.join(path, a), os.path.join(path, t))
-                done.append((t, a))
-            # list(done) is a copy, because done gets shorter in the loop.
-            for (t, a), (_, b) in zip(list(done), todo):
-                os.rename(os.path.join(path, t), os.path.join(path, b))
-                done.remove((t, a))
-                ready.append((os.path.join(path, b), None, os.path.join(path, a)))
+            for a, b in [(a, t) for (a, _), t in zip(todo, temps)] + [(t, b) for t, (_, b) in zip(temps, todo)]:
+                rename(a, b)
+                steps.append((a, b))
         except OSError as e:
-            # Give whatever still has a temporary name its old name back.
-            for t, a in done:
-                os.rename(os.path.join(path, t), os.path.join(path, a))
-            error(T("Renaming failed: {0}").format(e))
-        undo.add(ready)
+            # All or nothing: take back every step, the last one first. That way each name is free again
+            # when it is needed. What can't go back keeps the name it has, which is then shown.
+            left = []
+            for a, b in reversed(steps):
+                try:
+                    rename(b, a)
+                except OSError:
+                    left.append(b)
+            error("\n".join([T("Renaming failed: {0}").format(e), *left[:8]]))
+            return True
+        # In the form that undo.py uses; None because no trash is involved.
+        undo.add([(os.path.join(path, b), None, os.path.join(path, a)) for a, b in todo])
         return True
 
 
 # ---------------------------------------------------------------- pack / unpack
 
 # The kinds of archive that can be made; each is also the extension. 7z is offered only if
-# that program is installed, the others are made by Python itself.
+# that program is installed, the others are made by Python itself; zst needs version 3.14 for that.
 PACK = ["zip", "tar.gz", "tar.xz", "tar.zst", "tar", "7z"]
 
 
@@ -813,7 +835,8 @@ def pack(path, names, dst):
     """
     # Proposed name: that of the single item, or else of the folder; "/" has no name.
     base = names[0] if len(names) == 1 else os.path.basename(path) or T("archive")
-    kinds = [p for p in PACK if p != "7z" or shutil.which("7z")]
+    can = {"7z": shutil.which("7z"), "tar.zst": sys.version_info >= (3, 14)}
+    kinds = [p for p in PACK if can.get(p, True)]
     v = form(
         T("Pack"),
         [
@@ -837,6 +860,7 @@ def pack(path, names, dst):
         return None
     # In the same folder, so that the renaming at the end stays on one disk.
     tmp = os.path.join(os.path.dirname(out), f".qc-{os.getpid()}.{kind}")
+    left = []  # what is not in the archive, to tell the user afterwards
 
     def work(task):
         """Write the archive to tmp and rename it to out; tmp is removed whatever happens."""
@@ -845,12 +869,13 @@ def pack(path, names, dst):
                 # a: add to an archive; -bd: no progress indicator; -spd: take names as they
                 # are, without wildcards; --: no more options after this. "./" in front keeps 7z
                 # from giving a special meaning to a name that starts with @ (a list of files).
+                warn = tempfile.TemporaryFile()
                 p = subprocess.Popen(
                     ["7z", "a", "-bd", "-spd", "--", tmp] + [f"./{n}" for n in names],
                     cwd=path,
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
+                    stderr=warn,
                 )
                 # Look ten times a second how large the archive is; status() also makes Esc
                 # work here. If that ends the loop, 7z must not go on by itself: kill it, and
@@ -863,9 +888,13 @@ def pack(path, names, dst):
                     if p.poll() is None:
                         p.kill()
                         p.wait()
-                # 0 is good and 1 only a warning, for example about a file it could not read.
+                # 0 is good and 1 a warning, about files it could not read; those are named in its
+                # messages. The process has its own copy of warn, so read from the start.
                 if p.returncode > 1:
                     raise OSError(T("7z returned error code {0}").format(p.returncode))
+                if p.returncode:
+                    warn.seek(0)
+                    left.extend(l for l in warn.read().decode("utf-8", "replace").splitlines() if l.strip())
             elif kind == "zip":
                 # The zip format can't hold dates before 1980 or after 2107;
                 # strict_timestamps=False takes the nearest possible one instead of failing.
@@ -876,7 +905,7 @@ def pack(path, names, dst):
 
                         A link to a file is stored as the file it points to. Links to folders
                         are not followed, since they could go round in a circle; they are left
-                        out, just like broken links, pipes and sockets.
+                        out, just like broken links, pipes and sockets, and mentioned afterwards.
                         """
                         p = os.path.join(path, rel)
                         task.status(rel)
@@ -889,6 +918,8 @@ def pack(path, names, dst):
                                 add(os.path.join(rel, n))
                         elif os.path.isfile(p):
                             z.write(p, rel)
+                        else:
+                            left.append(rel)
 
                     for n in names:
                         add(n)
@@ -916,7 +947,12 @@ def pack(path, names, dst):
             if os.path.exists(tmp):
                 os.unlink(tmp)
 
-    return os.path.basename(out) if busy(T("Pack"), work) else None
+    if not busy(T("Pack"), work):
+        return None
+    if left:
+        more = [f"… +{len(left) - 8}"] if len(left) > 8 else []
+        message(T("Pack"), "\n".join([T("Not in the archive:"), *left[:8], *more]))
+    return os.path.basename(out)
 
 
 def unpack(files, dst):
@@ -1025,7 +1061,8 @@ def split_file(path, dst):
             raise ValueError(T("that makes {0} parts (2 to 999 is possible)").format(parts))
     except (ValueError, ZeroDivisionError) as e:
         return error(e)
-    base = os.path.join(os.path.expanduser(v["dir"]), os.path.basename(path))
+    # A relative folder is taken from where the file is, as in unpack().
+    base = os.path.join(os.path.dirname(path), os.path.expanduser(v["dir"]), os.path.basename(path))
     # Check all of them beforehand, so that it does not fail halfway.
     if any(os.path.lexists(f"{base}.{i:03}") for i in range(1, parts + 1)):
         return error(T("Parts with this name already exist."))
@@ -1064,6 +1101,7 @@ def join_files(path, dst):
     out = prompt(T("Join"), T("Join {0} parts into:").format(len(parts)), os.path.join(dst, os.path.basename(base)))
     if not out:
         return
+    out = os.path.join(os.path.dirname(path), os.path.expanduser(out))
     if os.path.lexists(out):
         return error(T("{0} already exists.").format(out))
 
@@ -1255,6 +1293,9 @@ def duplicates(path):
         for d, dirs, files in os.walk(path):
             if not OPT["hidden"]:
                 dirs[:] = [n for n in dirs if not n.startswith(".")]
+            # Data of the kernel and not files on disk, as in find().
+            if d == "/":
+                dirs[:] = [n for n in dirs if n not in ("proc", "sys")]
             task.status(d)
             for n in files:
                 p = os.path.join(d, n)
@@ -1318,8 +1359,8 @@ def attributes(path, entries):
     files gave an error (those are shown), and False after Cancel or invalid input.
 
     Owner and time are only changed if the user changed that field. The mode is set if it
-    was changed, and always for several items or with "Everything in subfolders too": all of
-    them then get the mode in the dialog.
+    was changed. If nothing at all was changed, OK gives all of several items, or everything in
+    subfolders, the mode in the dialog; so that is how to make them all the same as the first.
     """
     e = entries[0]
     # stat follows a link to the file itself; for a broken link only the link is there.
@@ -1347,7 +1388,7 @@ def attributes(path, entries):
     items += [
         ("checks", [("suid", "setuid", m & 0o4000), ("sgid", "setgid", m & 0o2000), ("st", "sticky", m & 0o1000)]),
         ("input", "own", T("Owner:group"), f"{owner(st.st_uid)}:{owner(st.st_gid, True)}", None),
-        ("input", "time", T("Modified:"), time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime)), None),
+        ("input", "time", T("Modified:"), when(st.st_mtime, "%Y-%m-%d %H:%M:%S"), None),
         ("check", "rec", T("Everything in subfolders too"), False),
     ]
     # What was filled in for owner and time (field 3 of the tuple is the first value), to see
@@ -1375,7 +1416,8 @@ def attributes(path, entries):
         error(T("Invalid value: {0}").format(x))
         return False
     # S_IMODE leaves only the permission bits of m, without the bits for the kind of file.
-    chmod = mode != stat.S_IMODE(m) or len(entries) > 1 or v["rec"]
+    # Changing only the owner or the time must not give other files the mode of the first one.
+    chmod = mode != stat.S_IMODE(m) or uid == gid == -1 and mt is None
 
     def work(task):
         """Change everything; returns the errors as a list of texts, so one failure stops nothing."""
@@ -1459,6 +1501,7 @@ def mounts():
     just "/", without device and type.
     """
     out, seen = [], set()
+    system = ("/proc", "/sys", "/dev", "/run/credentials", "/snap", "/var/lib")
     try:
         # The kernel's own list of what this process sees as mounted. Each line has the device,
         # the mount point, the type, and then options that are not needed here.
@@ -1469,15 +1512,19 @@ def mounts():
                 # backslash and three octal digits. Turn those back into characters.
                 mp = re.sub(r"\\(\d{3})", lambda m: chr(int(m[1], 8)), mp)
                 # Keep it if all of these hold:
-                #  - it is a device, a network disk (nfs, cifs, sshfs), a tmpfs, or 9p, which
-                #    virtual machines use to share folders
-                #  - it is not in a place that belongs to the system
+                #  - it is a device, a network disk (nfs, cifs, sshfs), a tmpfs, zfs, or 9p and
+                #    virtiofs, which virtual machines use to share folders
+                #  - it is not in a place that belongs to the system; the "/" keeps a folder such as
+                #    /development out of that
                 #  - it is not a tmpfs below /run, where programs keep their own data
                 #  - nothing with this mount point is in the list yet
                 #  - it is a folder that can be seen; containers also mount single files
                 if (
-                    (dev.startswith("/dev/") or typ in ("nfs", "nfs4", "cifs", "fuse.sshfs", "tmpfs", "9p"))
-                    and not mp.startswith(("/proc", "/sys", "/dev", "/run/credentials", "/snap", "/var/lib/"))
+                    (
+                        dev.startswith("/dev/")
+                        or typ in ("nfs", "nfs4", "cifs", "fuse.sshfs", "tmpfs", "9p", "virtiofs", "zfs")
+                    )
+                    and not (mp + "/").startswith(tuple(s + "/" for s in system))
                     and (typ != "tmpfs" or not mp.startswith("/run"))
                     and mp not in seen
                     and os.path.isdir(mp)

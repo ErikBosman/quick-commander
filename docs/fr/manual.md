@@ -2,7 +2,7 @@
 
 [README](../../README.md) · [Installation](install.md) · **Manuel**
 
-[English](../manual.md) · **Français** · [Deutsch](../de/manual.md) · [tlhIngan Hol](../tlh/manual.md)
+[English](../manual.md) · **Français** · [Deutsch](../de/manual.md)
 
 **Pour commencer**
 - [Les cinq premières minutes](#les-cinq-premières-minutes)
@@ -284,7 +284,7 @@ Quand le panneau actif montre un autre ordinateur, les commandes s'y exécutent.
 | d64, d71, d81 (images de disquettes Commodore) | oui | non |
 
 **Alt+F5** compresse les fichiers sélectionnés en zip, tar.gz, tar.xz, tar.zst, tar ou 7z. **Alt+F6** extrait des
-archives, chacune dans son propre dossier sauf si vous le désactivez.
+archives, chacune dans son propre dossier sauf si vous le désactivez. Pour tar.zst, il faut Python 3.14 ou plus récent.
 
 Les fichiers comme `.docx` et `.epub` sont en fait des zip, mais Enter les ouvre avec leur propre programme.
 
@@ -471,8 +471,8 @@ lancement de QC avec chaque terminal.
 **Thème de couleurs :** bleu Norton, nuit, clair, Commodore 64, noir et blanc, un écran vert ou ambre, contraste élevé sur
 fond noir, et deux pour le daltonisme : rouge-vert et bleu-jaune.
 
-**Langue :** anglais, néerlandais, espagnol, français, allemand, italien, portugais, polonais, turc, indonésien, vietnamien,
-russe, ukrainien, chinois, japonais, coréen, hindi et arabe. Après le changement, vous pouvez garder la nouvelle langue ou
+**Langue :** anglais, néerlandais, frison, gronings, espagnol (aussi pour l'Argentine), français, allemand, italien, portugais (aussi
+pour le Brésil), polonais, turc, indonésien, vietnamien, russe, ukrainien, chinois, japonais, coréen, hindi, arabe et klingon. Après le changement, vous pouvez garder la nouvelle langue ou
 revenir en arrière. L'arabe dépend de la façon dont votre terminal gère le texte de droite à gauche.
 
 **Économiseur d'écran :** un ciel étoilé ou la vitesse de distorsion, après un nombre de minutes que vous choisissez. Shift+F9

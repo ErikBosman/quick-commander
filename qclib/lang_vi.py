@@ -203,6 +203,7 @@ TEXT = {
     "Archive (without extension):": "Kho nén (không gồm phần mở rộng):",
     "Type:": "Loại:",
     "7z returned error code {0}": "7z trả về mã lỗi {0}",
+    "Not in the archive:": "Không có trong tệp nén:",
     "Unpack": "Giải nén",
     "{0} archive(s)": "{0} kho nén",
     "To:": "Đến:",

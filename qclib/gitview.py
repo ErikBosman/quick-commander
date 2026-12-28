@@ -138,7 +138,8 @@ def show(path, suspend):
             # Adding a file with a conflict tells git that it is resolved. That must not happen to all
             # of them at once and by accident; with Space it can be done one by one, after a question.
             if not any(conflict(*r[:2]) for r in rows):
-                git.run(top, "add", "-A", "--", ".")
+                # Large new files can take a while, hence busy() and more time than usual.
+                busy("Git", lambda task: git.run(top, "add", "-A", "--", ".", timeout=600))
             else:
                 error(T("Resolve the conflicts (!) first."))
         elif k == " ":

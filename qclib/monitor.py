@@ -977,7 +977,7 @@ class Services(Screen):
                 # The user may choose another service while the log is being read. That is
                 # why the log is kept together with the service it belongs to: body() sees
                 # the difference and has it read again.
-                unit = self.unit()
+                unit = self.unit(self.units)
                 self.log = (self.id(unit), clean_lines(self.journal(unit, 200)))
         finally:
             # Also after an unexpected error: if reading stayed True, nothing would ever be
@@ -989,40 +989,43 @@ class Services(Screen):
         """(name, own) of a service: the system and the user can both have one with the same name."""
         return unit[1], unit[4]
 
-    def unit(self):
+    def unit(self, units):
         """The chosen service; it stays the same one when the list changes.
 
-        If nothing is chosen or the chosen one has gone, it is the first of the list. The
-        list must not be empty.
+        units is the list to look in. The thread can replace self.units at any moment, so whoever
+        needs the place in the list as well takes the list once and passes it on. If nothing is
+        chosen or the chosen one has gone, it is the first of the list. The list must not be empty.
         """
-        return next((u for u in self.units if self.id(u) == self.sel), self.units[0])
+        return next((u for u in units if self.id(u) == self.sel), units[0])
 
     def move(self, d):
         """Choose the service d rows further, and remember which service that is."""
-        if self.units and d:
-            i = self.units.index(self.unit())
-            self.sel = self.id(self.units[max(0, min(len(self.units) - 1, i + d))])
+        units = self.units
+        if units and d:
+            i = units.index(self.unit(units))
+            self.sel = self.id(units[max(0, min(len(units) - 1, i + d))])
 
     def body(self):
         """The list of services in the upper half, the log of the chosen one in the lower half."""
         h, w = ui.h - 2, ui.w
         top = h // 2
-        bad = sum(u[0] == 0 for u in self.units or [])
-        self.box(1, 0, top, w, f"{T('Services')} ({len(self.units or [])})   {T('Failed: {0}').format(bad)}")
+        units = self.units
+        bad = sum(u[0] == 0 for u in units or [])
+        self.box(1, 0, top, w, f"{T('Services')} ({len(units or [])})   {T('Failed: {0}').format(bad)}")
         self.rows = top - 3  # without the frame and the headings
-        if not self.units:
-            text = T("Reading…") if self.units is None else T("There is no systemd here.")
+        if not units:
+            text = T("Reading…") if units is None else T("There is no systemd here.")
             return ui.put(3, 2, text, "dim", w - 4)
         # Keep the chosen service in view: the first line scrolls up if it is above the
         # first row or if there would be empty rows at the end, the second scrolls down if
         # it is below the last row.
-        unit = self.unit()
-        i = self.units.index(unit)
-        self.top = max(0, min(self.top, i, len(self.units) - self.rows))
+        unit = self.unit(units)
+        i = units.index(unit)
+        self.top = max(0, min(self.top, i, len(units) - self.rows))
         self.top = max(self.top, i - self.rows + 1)
         nw = min(36, w // 3)  # width of the name
         ui.put(2, 1, " " + fit(T("Name"), nw) + fit(T("State"), 12) + T("Description"), "head", w - 2)
-        for r, u in enumerate(self.units[self.top : self.top + self.rows]):
+        for r, u in enumerate(units[self.top : self.top + self.rows]):
             # The four styles belong to rank 0 to 3.
             st = "cur" if u is unit else ("bad", "sel", "panel", "dim")[u[0]]
             mark = "!" if u[0] == 0 else " "  # not by colour alone
@@ -1047,7 +1050,7 @@ class Services(Screen):
         the reading; then nothing is opened.
         """
         if k == "enter" and self.units:
-            unit = self.unit()
+            unit = self.unit(self.units)
             text = busy(T("Log"), lambda task: self.journal(unit, 5000))
             if text is not None:
                 view_text(T("Log of {0}").format(unit[1]), text)

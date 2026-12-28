@@ -2,7 +2,7 @@
 
 [README](../../README.md) · **Installation** · [Handbuch](manual.md)
 
-[English](../install.md) · [Français](../fr/install.md) · **Deutsch** · [tlhIngan Hol](../tlh/install.md)
+[English](../install.md) · [Français](../fr/install.md) · **Deutsch**
 
 QC besteht aus einfachen Python-Dateien. Die Installation kopiert sie in deinen persönlichen Ordner.
 Root ist nicht nötig, und sonst ändert sich nichts an deinem Computer.
