@@ -56,13 +56,17 @@ Just trying it out? `./qc` in the downloaded folder starts it without installing
 
 | Program | What it adds | Usual package |
 |---|---|---|
-| `7z` | open 7z, rar, iso, rpm, deb, cab and more | `7zip` |
+| `7z` | open 7z, rar, iso, rpm, deb, cab and more, and make 7z files | `7zip` |
 | `git` | marks for changed files, and the Git screen | `git` |
 | `ssh` | folders on other computers | `openssh-client` or `openssh-clients` |
 | `udisksctl` | mount and safely remove USB sticks | `udisks2` |
 | `wl-copy` | the system clipboard in the editor, on Wayland | `wl-clipboard` |
-| `xclip` | the same, on X11 | `xclip` |
+| `xclip` | on X11: what you copy in the editor goes to the system clipboard | `xclip` |
+| `xdg-open` | open files with the programs of your desktop | `xdg-utils` |
 | `sudo` | go on as root where you may not write | `sudo` |
+
+On X11, Ctrl+V in the editor only pastes what you copied in QC. For text from another program, use the
+paste key of your terminal. Most desktops already have `xdg-open`, so it is not in the commands below.
 
 The *Services and log* screen needs systemd. Zip and tar files work without any extra
 program.
@@ -71,7 +75,7 @@ Is it Wayland or X11? `echo $XDG_SESSION_TYPE` tells you.
 
 ## Your distribution
 
-Each block installs Python and all optional programs. Leave out what you don't want, then
+Each block installs Python and the optional programs. Leave out what you don't want, then
 follow [In short](#in-short).
 
 ### Fedora
@@ -149,7 +153,7 @@ sudo dnf install python3.12 git openssh-clients udisks2
 For Alpine 3.20 and newer:
 
 ```sh
-doas apk add python3 git 7zip openssh-client udisks2 wl-clipboard xclip findutils coreutils diffutils sudo
+doas apk add python3 git 7zip openssh-client udisks2 lsblk wl-clipboard xclip findutils coreutils diffutils sudo
 ```
 
 The last four are for root mode, which needs `sudo` and the full versions of the standard
@@ -248,6 +252,9 @@ Update, in the folder you cloned. Your settings stay:
 git pull
 ./install.sh
 ```
+
+The installer does not remember `PREFIX` or `PYTHON`. Did you install with one of them? Then give it again
+when you update, for example `PYTHON="$(uv python find 3.13)" ./install.sh`.
 
 Remove:
 

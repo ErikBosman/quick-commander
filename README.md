@@ -7,6 +7,7 @@ sticks, and live system screens. In 23 languages, with only Python as a requirem
 **[Install](docs/install.md)** · **[Manual](docs/manual.md)** ·
 [All keys](docs/manual.md#all-keys) · [Report a problem](https://github.com/ErikBosman/quick-commander/issues)
 
+Nederlands: [handleiding](docs/nl/manual.md) ·
 Français : [installation](docs/fr/install.md), [manuel](docs/fr/manual.md) ·
 Deutsch: [Installation](docs/de/install.md), [Handbuch](docs/de/manual.md)
 

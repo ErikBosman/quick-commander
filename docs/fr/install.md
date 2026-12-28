@@ -154,7 +154,7 @@ sudo dnf install python3.12 git openssh-clients udisks2
 Pour Alpine 3.20 et plus récent :
 
 ```sh
-doas apk add python3 git 7zip openssh-client udisks2 wl-clipboard xclip findutils coreutils diffutils sudo
+doas apk add python3 git 7zip openssh-client udisks2 lsblk wl-clipboard xclip findutils coreutils diffutils sudo
 ```
 
 Les quatre derniers servent au mode root, qui a besoin de `sudo` et des versions complètes des outils

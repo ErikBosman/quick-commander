@@ -149,7 +149,7 @@ oder `p7zip-plugins`.
 Für Alpine 3.20 und neuer:
 
 ```sh
-doas apk add python3 git 7zip openssh-client udisks2 wl-clipboard xclip findutils coreutils diffutils sudo
+doas apk add python3 git 7zip openssh-client udisks2 lsblk wl-clipboard xclip findutils coreutils diffutils sudo
 ```
 
 Die letzten vier sind für den Root-Modus. Er braucht `sudo` und die vollständigen Standardwerkzeuge statt

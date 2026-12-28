@@ -2,7 +2,7 @@
 
 [README](../README.md) · [Install](install.md) · **Manual**
 
-**English** · [Français](fr/manual.md) · [Deutsch](de/manual.md)
+**English** · [Nederlands](nl/manual.md) · [Français](fr/manual.md) · [Deutsch](de/manual.md)
 
 **Start here**
 - [The first five minutes](#the-first-five-minutes)
@@ -89,6 +89,9 @@ free space on the disk.
 | Tree | the folders as a tree; Enter opens one in the other panel |
 | Quick view | the contents of the file in the other panel, while you walk through the list (Ctrl+Q) |
 
+*Full* leaves out the date and time when the window is less than 84 columns wide, and *Long* shows the
+owner from 120 columns on. A panel on its own (Ctrl+P) has more room.
+
 Choose *Info*, *Tree* or *Quick view* again to get the files back.
 
 ![Quick view](quickview.png)
@@ -97,7 +100,7 @@ Choose *Info*, *Tree* or *Quick view* again to get the files back.
 reverse it. Numbers in names sort naturally: `9` comes before `10`.
 
 **Filter:** *Left › Filter…* shows only some files, such as `*.py;*.md`. Leave it empty to see
-everything again.
+everything again. Folders always stay visible.
 
 **Hidden files:** Alt+. shows or hides them.
 
@@ -126,7 +129,7 @@ switch off. **Ctrl+S** starts the same quick search.
 
 | Key | Goes to |
 |---|---|
-| Enter | the folder under the cursor |
+| Enter | the folder under the cursor; for files, see [File associations](#file-associations) |
 | Ctrl+PgUp | one folder up, from anywhere in the list |
 | Alt+← and Alt+→ | the previous and the next folder, like in a browser |
 | Alt and a letter | quick search: keep typing the name; ↓ and ↑ go to the next and previous match |
@@ -146,7 +149,7 @@ Without a selection, everything works on the file under the cursor. To handle se
 - **Insert** selects a file and moves down. **Space** selects it and stays there; on a folder it
   also shows the size.
 - **+** selects a group by name, such as `*.jpg;*.png`. **-** deselects a group, and **\***
-  turns the selection around.
+  turns the selection around. + and \* leave folders alone, but for + you can tick *Folders too*.
 - The **right mouse button** and Ctrl+click select too.
 
 Selected files get a √ and another colour, and the bottom of the panel shows how many there are
@@ -158,8 +161,8 @@ and how large. The keys Space, +, - and \* only do this while the command line i
 |---|---|
 | F5 | copy to the other panel |
 | F6 | move to the other panel; type a new name instead to rename |
-| Shift+F5 | make a copy in the same folder |
-| Shift+F6 | rename |
+| Shift+F5 | copy the file under the cursor within the same folder |
+| Shift+F6 | rename the file under the cursor |
 | F7 | make a folder; `a/b/c` makes three at once |
 | F8 | move to the trash |
 | Shift+F8 | delete for good |
@@ -168,7 +171,8 @@ You can change the destination before you press Enter; ↓ next to a field marks
 which Ctrl+↓ shows.
 
 **Options when copying**
-- *Follow links* copies the file a link points to, instead of the link.
+- *Follow links* copies the file a link points to, instead of the link. You need it to copy a link from
+  your disk into a zip, to another computer or to a panel in root mode, because QC can't make links there.
 - *Check afterwards* reads the copy back and compares it with the source. It takes longer, and is
   worth it for a backup or an old USB stick.
 
@@ -186,17 +190,19 @@ the other is faster on one disk. Do you prefer them all at once? Switch off *Cop
 each other* in the settings.
 
 **The file already exists?** QC shows the date and size of both, and tells which is newer. You can
-overwrite, skip, rename, or decide for all files at once: *All*, *Skip all* or *Only newer*.
+overwrite, skip, rename, or decide for all files at once: *All*, *Skip all* or *Only newer*. On your own
+computer, *Append* adds the new file to the end of the old one.
 
 A file is first copied under a temporary name. Aborting halfway, or a full disk, therefore leaves
-the old file as it was. On btrfs and xfs a copy on the same disk is ready at once and takes no
-extra space until you change it.
+the old file as it was. Only *Append* writes in the old file itself. On btrfs and xfs a copy on the
+same disk is ready at once and takes no extra space until you change it.
 
 ## Undo and the trash
 
 **Ctrl+Z** takes back what you deleted with F8, moved or renamed, including a multi-rename. It
 first shows what will go back. Press it again for the action before that. It works for actions on
-your own computer, until you close QC. It does not take back copies: delete those yourself.
+your own computer, until you close QC. It does not take back copies: delete those yourself. A file that
+was overwritten does not come back either.
 
 **Alt+Del** opens the trash, with everything in it, also what other programs put there. It is the
 same trash that your desktop uses.
@@ -219,15 +225,20 @@ and QC says so before it does.
 - **F5** goes to a line (`120`), an offset (`0x100`) or a percentage (`50%`).
 - **F8** tries another text encoding, for old files with strange characters.
 - **+** and **-** go to the next and the previous file in the folder.
-- **F9** shows a Commodore 64 program as a BASIC listing.
+- A Commodore 64 program in BASIC (`.prg`) opens as a listing. **F9** switches between that and the bytes.
 
 F3 on a folder calculates its size.
 
 **F4** opens the editor, and **Shift+F4** makes a new file. It has syntax colours, undo, search and
 replace, and uses the system clipboard. The keys are the ones you know: Ctrl+C, Ctrl+X, Ctrl+V,
-Ctrl+Z, and Ctrl+S or F2 to save. F1 shows the rest.
+Ctrl+Z, and Ctrl+S or F2 to save. F1 shows the rest. It opens files up to 64 MB.
 
-Do you prefer your own editor? *Options › Settings* has a switch to let F4 start `$EDITOR`.
+Copying and cutting reach the system clipboard on Wayland and X11, with the programs from the
+[installation page](install.md#what-it-needs). On X11, Ctrl+V only pastes what you copied in QC itself. For
+text from another program, use the paste key of your terminal, often Ctrl+Shift+V.
+
+Do you prefer your own editor? *Options › Settings* has a switch to let F4 start `$EDITOR`. If `$VISUAL` is
+set too, that one is used.
 
 ![Commodore 64 theme](c64.png)
 
@@ -251,7 +262,8 @@ You complete it first: words in capitals are for you to fill in. F1 opens the ma
 
 ![Help with terminal commands](commands.png)
 
-When the active panel shows another computer, commands run there.
+When the active panel shows another computer, commands run there. In [root mode](#files-that-need-root)
+they run as root.
 
 ## Archives
 
@@ -259,13 +271,20 @@ When the active panel shows another computer, commands run there.
 
 | Type | Read | Change |
 |---|---|---|
-| zip, jar, apk, cbz, whl, xpi | yes | yes: copy into it, delete, edit |
+| zip, jar, war, apk, cbz, whl, xpi | yes | yes: copy into it, make folders, delete, edit |
 | tar, also with gz, bz2, xz or zst | yes | no |
-| 7z, rar, iso, rpm, deb, cab, arj, lzh, cpio, dmg, wim | with `7z` | no |
+| 7z, rar, cbr, iso, rpm, deb, cab, arj, lzh, lha, cpio, dmg, wim | with `7z` | no |
 | d64, d71, d81 (Commodore disk images) | yes | no |
 
+You can't rename or copy files inside a zip. A zip in another archive or on another computer is
+read-only: copy it to your own disk first.
+
 **Alt+F5** packs the selected files as zip, tar.gz, tar.xz, tar.zst, tar or 7z. **Alt+F6** unpacks
-archives, each in its own folder unless you switch that off. For tar.zst you need Python 3.14 or newer.
+archives, each in its own folder unless you switch that off. For tar.zst you need Python 3.14 or newer,
+and for 7z the program `7z`.
+
+A zip gets the file that a link points to, not the link. Links to folders are left out, and QC tells you
+which. A tar keeps links as they are.
 
 Files such as `.docx` and `.epub` are zip files inside, but Enter opens them with their own program.
 
@@ -289,7 +308,7 @@ appears on the normal screen.
 
 After that, the panel works like any other: copy both ways, view, edit, rename and delete. A file
 you edit is fetched, and written back when you save it. Deleting is for good, as there is no trash
-on the other side.
+on the other side. *Compare folders* works too, but [most tools need a local folder](#finding-files).
 
 The connection uses your own `ssh` program with your own keys and settings, and stays open for
 five minutes after the last use. For a computer on another port, or with its own key, add it to
@@ -311,10 +330,18 @@ May you not write somewhere? QC offers to go on as root, after a clear warning, 
 your password. **Ctrl+X** switches root mode on and off by hand.
 
 In root mode the title of the panel is red. QC itself never runs as root: only the separate
-commands for that panel do, such as copying one file. The other panel stays yours. There is no trash
-and no undo in root mode, so take your time.
+commands for that panel do, such as copying one file. **What you type on the command line there runs as
+root too, and Ctrl+G opens a root shell.** The other panel stays yours. There is no trash and no undo in
+root mode, so take your time.
+
+You can copy, move, rename, delete, view, edit, make folders and compare in root mode.
+[Most other tools](#finding-files) don't work there, such as *Attributes*. Use a command instead, for
+example `chown`.
 
 ## Finding files
+
+This tool and most others below only work in ordinary folders on your own computer: not in an archive, over
+SSH or in root mode. *Compare folders* and *Compare files* do work there.
 
 **Alt+F7** searches from the current folder down. You can combine:
 
@@ -343,22 +370,27 @@ Open one folder in each panel, and choose from the *Commands* menu.
 The last one is the way to check a backup. It also works over SSH: the other computer
 calculates checksums itself, so the files do not travel. Enter in the list goes to the file.
 
-**Synchronize folders** makes two local folders the same. Choose the direction: both ways with the
-newest file winning, or a mirror from one side to the other. A mirror also deletes what is only on
-the other side. You then see the whole plan, and nothing happens until you agree:
+**Synchronize folders** makes the files in two local folders the same, with all subfolders. Choose the
+direction: both ways with the newest file winning, or a mirror from one side to the other. A mirror also
+deletes what is only on the other side. You can also let it compare the contents instead of the dates,
+and include hidden files. You then see the whole plan, and nothing happens until you agree:
 
 | Key | Action |
 |---|---|
 | Space, ← or → | change the direction for this file |
 | - | skip it |
-| Del | delete it |
+| Del | delete it, if it is on one side only |
 | F3 | show the difference |
 | Enter | carry out the plan |
 
-Files that are deleted go to the trash.
+A file marked **≠** differs, but neither side is newer. Nothing happens to it until you choose a
+direction.
+
+Files that are deleted go to the trash, but files that are overwritten do not. Empty folders are not
+copied, and folders are never deleted.
 
 **Compare files** shows the difference between two selected files, or between the files under the
-cursor in both panels.
+cursor in both panels. With very large files this can take long, and Esc does not stop it.
 
 ## Renaming many files
 
@@ -382,7 +414,7 @@ Some examples:
 
 You can also change the letters to lower case, upper case or a first capital. *Preview* shows every
 old and new name first. Enter then renames, Esc goes back to change something, and Ctrl+Z takes it
-all back afterwards.
+all back afterwards. If one file can't be renamed, all of them keep their old names.
 
 ## Git
 
@@ -407,6 +439,10 @@ In a git repository every file shows its state next to its name:
 | C | write a message and commit |
 | L | history |
 
+This screen has a few more signs: **-** is a deleted file, **R** a renamed one, and **±** a file that was
+changed again after you chose it. With conflicts (**!**) you can't choose everything or commit: solve them
+first, and then press Space on each file. A commit also runs the hooks of the repository.
+
 QC never pushes or pulls: use the command line for that. In a repository that brings its own programs
 along (*filters*), the screen stays closed for safety, because only looking would already run them.
 
@@ -414,14 +450,16 @@ along (*filters*), the screen stays closed for safety, because only looking woul
 
 In the *Commands* menu:
 
-- **Disk usage** shows what takes up the space, the largest first. Enter goes deeper, F5 opens the
-  folder in the panel.
+- **Disk usage** shows what takes up the space, the largest first. Enter goes deeper, and F5 opens
+  the folder you are looking at in the panel.
 - **Duplicate files** compares contents, not names. The result comes in a panel, with every copy
   except the first selected. Look at it before you press F8.
 
 In the *Files* menu:
 
-- **Attributes** (Ctrl+A): permissions, owner and time, also for everything in subfolders.
+- **Attributes** (Ctrl+A): permissions, owner and time, also for everything in subfolders. With several
+  files you see the values of the first one. Pressing OK without a change gives all of them its
+  permissions. If you only change the owner or the time, the permissions stay as they are.
 - **Create link**, symbolic or hard.
 - **Split** and **Join**: cut a large file into parts, and put them together again.
 - **Checksum**: SHA-256, SHA-1, MD5, SHA-512 or BLAKE2.
@@ -439,8 +477,9 @@ processor, memory, name or number. Del stops the chosen one, after a question.
 network connection.
 
 **Services and log** lists the systemd services, with failed ones on top. The lower half shows the log
-of the chosen service. Enter opens the whole log, and E shows all errors since the computer started.
-Some logs are only visible for administrators.
+of the chosen service. Enter opens its log since the computer started, and E shows all errors since then.
+Both show the last 5000 lines at most. Reading them can take a while, and Esc does not stop it. Some logs
+are only visible for administrators.
 
 ![Services and log](services.png)
 
@@ -461,8 +500,8 @@ Japanese, Korean, Hindi, Arabic and Klingon. After switching you can keep the ne
 back. Arabic depends on how well your terminal supports text from right to left. Klingon has no words
 for many computer terms, so some of those are described and others stay in English.
 
-**Screensaver:** a starry sky or warp speed, after a number of minutes you choose. Shift+F9 starts it
-right away.
+**Screensaver:** a starry sky, warp speed or both in turn. It starts after 5 minutes without a key; you can
+change that or switch it off. Shift+F9 starts it right away.
 
 ![Screensaver](screensaver.png)
 
@@ -484,16 +523,20 @@ p  Make the picture smaller
 | `%f` | the file under the cursor |
 | `%s` | all selected files |
 | `%d` | this folder |
-| `%F` and `%D` | the same file and folder codes for the other panel |
+| `%F` | the file under the cursor in the other panel, with its whole path |
+| `%D` | the folder of the other panel |
 | `%{question}` | your answer to a question |
 | `%%` | a percent sign |
 
 Names are quoted automatically, so spaces are no problem. Don't put quotes around the codes yourself.
+The commands only run when the active panel shows a folder on your own computer, and not in root mode.
 
 ## File associations
 
-Enter opens a file with the program of your desktop, or in the viewer if it is text. To choose
-another program, use *Options › Edit file associations*:
+Enter opens a file with the program of your desktop, or in the viewer if it is text. **A program or script
+that is executable is run**: use F3 if you only want to look at it. Archives open as a folder.
+
+To choose another program for a type of file, use *Options › Edit file associations*:
 
 ```
 *.pdf = okular %f &
