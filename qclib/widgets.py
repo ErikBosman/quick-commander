@@ -238,7 +238,8 @@ class Form:
     def __init__(self, title, items, buttons=None, danger=False, width=60, focus=None):
         """Lay out the dialog.
 
-        buttons  labels; the default is OK and Cancel. The first one is also what Enter does in a field
+        buttons  labels; the default is OK and Cancel. The first one is also what Enter does when the
+                 focus is not on a button
         danger   red, for errors and for questions about losing something
         width    wanted width; a small screen makes it less
         focus    index in self.focus of what has the focus at first; the default is the first item
@@ -369,7 +370,7 @@ class Form:
         return (b, v)
 
     def loop(self, k):
-        """Process a key; see modal(). Returns (button number, values), or (None, {}) after Esc."""
+        """Process a key; see modal(). Returns (button number, values), or (None, {}) after Esc or F10."""
         if k is None:
             return None
         cur = self.focus[self.f]
@@ -483,15 +484,16 @@ class ListBox:
     keys    names of extra keys that close the list, such as "del"; the caller sees which one it was
 
     The result is (index in items, key), or (None, "esc"). So the index is right whatever filter was
-    used. draw() stores the position and size (x, y, w and n, the number of visible lines), which
-    loop() needs for the mouse and for Page Up and Down.
+    used. draw() stores the position (x, y) and n, the number of lines that fit in the window. loop()
+    needs those, and the width w, for the mouse and for Page Up and Down.
     """
 
     def __init__(self, title, items, idx=0, keys=(), footer="", styles=None, width=None, filt=True):
         """title: above the list. idx: line with the cursor at first. footer: hint below the list.
 
-        styles: a style per line, or None for the normal one. width: fixed width; by default the
-        longest line decides. filt=False: typing does not filter, for lists that use letters as keys.
+        styles: a list with a style name for every item, or None if all have the normal one. width: fixed
+        width; by default the longest line decides. filt=False: typing does not filter, for lists that use
+        letters as keys.
         """
         self.title, self.items, self.keys, self.footer = title, items, keys, footer
         self.styles, self.filt, self.q, self.top = styles, filt, "", 0
@@ -626,8 +628,8 @@ class Cancelled(Exception):
 class Task:
     """What a background task sees: status() shows a text, and stops the task after Esc.
 
-    This is the only thing that the two threads share. text is written by the task and read by
-    the window; cancel is written by the window and read by the task. Assigning an attribute is a
+    This is all that the two threads share while the task runs. text is written by the task and read
+    by the window; cancel is written by busy() and read by the task. Assigning an attribute is a
     single step in Python, so no lock is needed.
     """
 
@@ -840,7 +842,7 @@ class MenuBar:
                 if items[i] and items[i][0].lower().startswith(k.lower()):
                     self.i = i
                     break
-        # The new place may be a separator, or not exist in the new menu.
+        # The new place may be a separator, after Home, End or a change of menu.
         self._fix(1)
         return None
 

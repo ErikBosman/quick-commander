@@ -1,8 +1,8 @@
 """The Git screen: see what changed, choose what goes along, commit, history.
 
-A repository can make git start programs. Everything here that only looks therefore runs as in git.py,
-without hooks, external diff programs or filters. Only a commit runs git the normal way, hooks included:
-there you ask for it yourself.
+A repository can make git start programs. Everything here except the commit therefore runs through run()
+of git.py, without hooks or external diff programs, and a repository with its own filters is refused.
+Only a commit runs git the normal way, hooks included: there you ask for it yourself.
 
 show() is the screen, and commit() makes the commit. The rest are small steps for it. A row is a tuple
 (x, y, path, old), one for each file that git status mentions:
@@ -12,8 +12,8 @@ show() is the screen, and commit() makes the commit. The rest are small steps fo
   path  relative to the top of the repository
   old   the previous path if the file was renamed or copied, else None
 
-x and y are the letters of git: M changed, A added, D deleted, R renamed, C copied, U conflict, ?
-unknown to git, and a space for no change.
+x and y are the letters of git: M changed, T another type (a file became a link, for example), A added,
+D deleted, R renamed, C copied, U conflict, ? unknown to git, and a space for no change.
 """
 
 import os
@@ -86,7 +86,8 @@ def diff(top, row):
     """Difference with the last commit; in a new repository with nothing.
 
     Returns the text, "" if there is no difference. It shows everything that has changed in the file,
-    chosen for the commit or not.
+    chosen for the commit or not. Only in a repository without any commit does it show just what was
+    chosen, as git then has nothing else to compare with.
     """
     try:
         # Fails if there is no commit yet. Then --cached compares the index with an empty repository.
@@ -111,7 +112,8 @@ def show(path, suspend):
     git.check(path)
     top, idx = git.run(path, "rev-parse", "--show-toplevel").rstrip("\n"), 0
     while True:
-        # Read again after each action. None: stopped by the user or failed.
+        # Read again after each action. None: it failed, and busy() has shown the error. Esc cannot stop
+        # it, as git runs as one command.
         rows = busy("Git", lambda task: changes(top))
         if rows is None:
             return

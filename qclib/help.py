@@ -5,7 +5,8 @@ Without keys the description is a remark that starts at the left. They are data 
 one long text, so that the columns can be lined up in any language: translations differ in
 length. The names of keys are not translated.
 
-The same tables are in docs/manual.md; a test checks that the two are equal.
+The same tables, without the remarks, are in docs/manual.md and its translations in
+docs/fr, docs/de and docs/nl; a test checks that they are equal. So after a change here, change those too.
 """
 
 from .i18n import T

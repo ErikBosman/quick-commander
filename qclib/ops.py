@@ -4,19 +4,21 @@ A Job runs in its own thread and never touches the screen, because the screen co
 by several threads at once. When it needs an answer ("file exists") it puts a question in Job.question
 and waits; the main thread shows the dialog and replies. A new file is written under a temporary name
 and moved into place at the end, so an aborted copy never leaves a half-written file or a damaged old
-one.
+one. The only exception is Append, see Job.append.
 
 How it is used: app.py and tools.py make a Job and hand it to start(). That adds it to JOBS and shows
 the progress window (JobView) if it takes longer than a moment. The window can be closed while the job
 goes on; the main loop in app.py then looks at JOBS regularly, answers questions with serve() and
 removes jobs that are finished.
 
-There are two ways to copy, and Job._run chooses:
+There are two ways to copy, and Job._run and Job._item choose:
 
 - from disk to disk, one file at a time, with everything the kernel can do to make it fast. A move is a
   rename wherever possible.
 - as soon as an archive, SSH or root is involved, through open() and put() of the file systems in
   vfs.py. A move then first copies everything, and removes the sources only when the copy is complete.
+  If source and destination are on the same other computer, or both seen as root, that side makes the
+  copy itself (ShellFS.clone) and the data does not come here.
 
 What is done with threads: the worker writes the counters and the main thread only reads them; the main
 thread sets paused and cancel, and the worker looks at these between pieces of work. For such simple
@@ -46,8 +48,9 @@ JOBS = []
 QUEUED = ("copy", "move", "sync")  # these wait for each other: two at once make a disk slower
 # Whether jobs wait for each other; app.py sets it from the settings.
 queue = True  # setting
-# Bytes copied in one go (8 MiB). Between two chunks a job can be paused or stopped and the progress is
-# updated: large enough to be fast, small enough to react quickly.
+# Bytes that the kernel copies in one go (8 MiB), see Job.copy_local. Between two chunks a job can be
+# paused or stopped and the progress is updated: large enough to be fast, small enough to react quickly.
+# Where QC reads and writes itself, the pieces are smaller.
 CHUNK = 8 << 20
 
 
@@ -100,7 +103,8 @@ class Job(threading.Thread):
                     trash. undo: a batch as in undo.py, list of (where it is now, trash info file or None, where
                     it was)
       overwrite     what to do with existing files, see policy; None = ask
-      verify        read every copy back and compare it with the source
+      verify        read every copy back and compare it with the source. Not done for a plain rename, for a
+                    link that is copied as a link, or after Append
     """
 
     def __init__(
@@ -111,7 +115,8 @@ class Job(threading.Thread):
         super().__init__(daemon=True)
         self.kind, self.sfs, self.sources, self.dfs, self.dst = kind, sfs, sources, dfs, dst
         self.follow, self.into, self.pairs = follow, into, pairs
-        # checked = number of copies that were compared and found equal.
+        # checked = number of copies that were compared and found equal; a folder that was copied by the
+        # other side itself counts as one.
         self.verify, self.checked = verify, 0
         self.passes = 2 if verify else 1  # checking reads every byte a second time
         # Progress: total bytes and files to do, and bytes (done) and files (fdone) done so far.
@@ -471,7 +476,8 @@ class Job(threading.Thread):
         if both and t:
             # samestat: both names lead to the very same file. With a move and names that differ only in
             # capitals this is a disk that does not see the difference, such as FAT; then it is a plain
-            # change of name.
+            # change of name. On other disks it can only be two hard links, for which the rename does
+            # nothing.
             same = os.path.lexists(d) and os.path.samestat(os.lstat(s), os.lstat(d))
             if same and move and s != d and s.lower() == d.lower():  # only the letter case differs
                 os.rename(s, d)
@@ -509,7 +515,8 @@ class Job(threading.Thread):
             if not t:
                 if sfs is dfs and isinstance(dfs, ShellFS) and not self.follow:
                     # Over SSH or as root, within the same side: the data need not come here. With
-                    # follow this does not work, because clone copies links as links.
+                    # follow this does not work, because clone copies links as links. The files inside
+                    # are not counted one by one, so the progress stands still until it is done.
                     dfs.clone(s, d)  # one command for the whole tree
                     self.verify_clone(dfs, s, d)
                     return
@@ -747,7 +754,8 @@ class Job(threading.Thread):
         """Read the copy back from the archive or other computer; the source was summed while copying.
 
         want is the checksum of the source. Unlike verify_local this happens when the copy is already in
-        its place; in a zip that is still the working copy. A bad copy is reported like any other error.
+        its place; in a zip that is still the working copy. A bad copy is reported like any other error,
+        but it stays there, also if the user then chooses Skip.
         """
         self.cur = T("checking {0}").format(d)
         with dfs.open(d) as f:
@@ -789,7 +797,8 @@ def serve(job):
     """Answer a job's pending question (in the main thread).
 
     Shows the dialog and passes the answer on with reply(). Returns without an answer if there is no
-    question, or if the user has typed no valid name; it is then simply asked again next time.
+    question, if the job is being aborted already, or if the user has typed no valid name for Rename; in
+    that last case the question is simply asked again next time.
     """
     q = job.question
     if not q or job.cancel:  # a job that is being aborted no longer needs an answer
@@ -928,9 +937,10 @@ class JobView:
 
 
 def start(job, view=True):
-    """Start a job; returns when it is done or goes to the background.
+    """Start a job; returns the job, when it is done or goes to the background.
 
-    view=False shows no window. Called from the main thread.
+    view=False shows no window; then it returns after 0.12 second at most and the job goes on in the
+    background. Called from the main thread.
     """
     if queue and job.kind in QUEUED:
         # Wait for all earlier jobs of these kinds, not only for the last one.

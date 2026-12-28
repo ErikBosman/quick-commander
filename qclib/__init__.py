@@ -23,8 +23,9 @@ What happens when you press a key, for example F5:
   1. term reads the bytes from the terminal and makes the name "f5" of them.
   2. app.run() gives that name to app.key(), which looks it up in the key map: copy().
   3. copy() asks where to, with a dialog from widgets, and makes a Job from ops.
-  4. The job copies in its own thread, through the vfs objects of both panels. It never
-     draws or asks anything itself: it leaves a question, and the main thread asks it.
+  4. The job copies in its own thread: from disk to disk directly, and through the vfs
+     objects of both panels if an archive, SSH or root is involved. It never draws or asks
+     anything itself: it leaves a question, and the main thread asks it.
   5. When the job is done, the panels read their folders again.
 
 A few rules hold everywhere:
@@ -34,8 +35,12 @@ A few rules hold everywhere:
   - File names are never put in a command without quoting, and options end with --, so that
     a strange name can't be taken for something else. Text from files and programs passes
     clean() before it reaches the screen, because it could hold commands for the terminal.
-  - New files are written under a temporary name and then renamed. After an error or a
-    power cut there is the old file or the new one, never half of one.
+  - Where an existing file can be replaced (copying, saving, packing), the new one is written
+    under a temporary name and then renamed. After an error there is the old file or the new
+    one, never half of one. Two exceptions change the file itself: appending, and saving in
+    the editor when a new file would lose the owner or the hard links (see write_file()).
+    Unpacking, splitting and joining in tools write under the final name at once, but refuse
+    or skip a name that is already in use.
   - All texts for the user go through T() from i18n.
 
 Good places to start reading: vfs.FS, the interface all file systems share; ops.Job; and

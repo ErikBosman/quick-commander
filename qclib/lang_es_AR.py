@@ -1,4 +1,7 @@
-"""Argentine Spanish translation. The keys are the English texts in the code; see i18n.py."""
+"""Argentine Spanish translation. The keys are the English texts in the code; see i18n.py.
+
+The same as lang_es.py, but with "vos" and the computer words that are usual in Argentina.
+"""
 
 TEXT = {
     "Cancel": "Cancelar",

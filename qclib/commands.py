@@ -1,6 +1,7 @@
 """Help with terminal commands: a searchable list of examples.
 
-FILE is replaced by the selected files and DEST by the folder in the other panel.
+FILE is replaced by the selected files, or the one under the cursor, and DEST by the folder in the
+other panel; cmd_help() in app.py does that.
 Other words in capitals are for the user to fill in, which is why a command is put on
 the command line and never run straight away.
 """
@@ -69,7 +70,8 @@ def program(cmd):
 def available():
     """The (command, description) pairs whose program is on this computer.
 
-    So everyone sees the examples for their own package manager only, and no command is
-    offered that would fail with "command not found".
+    So everyone sees the examples for their own package manager only, and hardly any command is
+    offered that would fail with "command not found". Only the program from program() is looked up, not
+    sudo or what comes after a | or &&; those are there on nearly every system.
     """
     return [(c, d) for c, d in COMMANDS if shutil.which(program(c))]

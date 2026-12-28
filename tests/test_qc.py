@@ -115,7 +115,11 @@ class Copy(Base):
         self.assertEqual((j.fdone, j.done), (j.files, j.total))
 
     def test_conflicts(self):
-        """Every answer to "File already exists", one after the other on the same two files."""
+        """The answers to "File already exists", one after the other on the same two files.
+
+        Skip, abort, another name, append, only newer and overwrite; then skip and overwrite for a move.
+        The answers "All" and "Skip all" are not tried here.
+        """
         self.w("a/f", "new", 2e9)
         self.w("b/f", "old", 1e9)
         # Copy or move a/f over b/f with these answers.
@@ -180,7 +184,11 @@ class Copy(Base):
         self.assertEqual((self.r("b/f"), os.readlink(self.p("b/l"))), (b"data", f))
 
     def test_trash_names(self):
-        """A name of the maximum length, and a file reached through a linked folder."""
+        """A name of 254 bytes, and a file reached through a linked folder.
+
+        255 is the maximum, so there is no room for the ".trashinfo" that the info file gets behind it.
+        Moving nothing at all to the trash must not be an error either.
+        """
         name = "é" * 127
         self.w("real/" + name, "1")
         os.symlink("real", self.p("link"))
@@ -292,7 +300,7 @@ class Copy(Base):
         """Comparing whole folders by contents, on this computer and through a shell, as over SSH.
 
         The file names are awkward on purpose: a backslash and a line break, a space, and one that
-        looks like an option. sha256sum and find print such names in a special way.
+        looks like an option. sha256sum prints the first of these with escapes, which must be undone.
         """
         # Stand-in for sudo: drop "-n --" and run the rest as ourselves.
         fake = self.w("sudo", '#!/bin/sh\nshift 2\nexec "$@"\n')
@@ -479,7 +487,7 @@ class Archives(Base):
         read = ops._Reader.read
 
         def fail(r, n=-1):
-            """Fails for the file "top" only, after its first block."""
+            """Fails for the file "top" only, at its end: all its contents have been read by then."""
             b = read(r, n)
             if b == b"" and r.job.cur.endswith("top"):
                 raise OSError(errno.EIO, "I/O error")
@@ -545,6 +553,7 @@ class Archives(Base):
         """Damage that only shows while unpacking is a normal error too; each compression has its own kind.
 
         Not gz: that only has a checksum at its very end, which reading one file does not reach.
+        The last line is about something else: a file that is just called "zip" is not an archive.
         """
         with zipfile.ZipFile(self.p("a.zip"), "w") as z:
             z.writestr("f", b"hello hello")
@@ -568,7 +577,8 @@ class Archives(Base):
 
         off() calculates where a sector is: outer tracks hold more sectors than inner ones, 21,
         19, 18 and 17. The directory is on track 18. The file has two sectors; the first two bytes
-        of each point to the next one, and in the last sector they tell how many bytes are used.
+        of each point to the next one. In the last sector they are 0 and the position of the last byte
+        in use: 4 there means bytes 2, 3 and 4.
         """
         img = bytearray(174848)
         off = lambda t, s: (
@@ -584,13 +594,13 @@ class Archives(Base):
         self.assertEqual(fs.open("/hello.prg").read(), b"A" * 254 + b"BCD")
 
     def test_ssh(self):
-        # Stand-in for ssh: skip the options up to --, and the host, and run the command here.
         """Everything over SSH, with a script in place of ssh that runs the command here.
 
         The names have a quote, a space and a dollar sign, which would go wrong if a name reached
         the shell without quoting. A host name that looks like an option is refused, because
         ssh -oProxyCommand=… would run a program.
         """
+        # Stand-in for ssh: skip the options up to --, and the host, and run the command here.
         fake = self.w("ssh", '#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done\nshift 2\nexec sh -c "$1"\n')
         os.chmod(fake, 0o755)
         old, vfs.SshFS.SSH = vfs.SshFS.SSH, fake
@@ -707,7 +717,11 @@ class Rest(Base):
         self.assertTrue(os.path.islink(self.p("l")))
 
     def test_editor_replace(self):
-        """Replacing one by one with a line break in it, and everything at once; an empty match is passed over."""
+        """Replacing one by one with a line break in it, and searching with a pattern that can match nothing.
+
+        The answers are yes, no, yes. Replacing everything at once is only tried with a text that is not
+        there: that gives a message and no step to undo. An empty match is passed over.
+        """
         e = Editor(self.w("f", "a,b,c\nd,e"))
         v = {"q": ",", "r": r"\n", "re": True, "case": True, "ask": True}
         with mock.patch("qclib.editor.form", return_value=v), mock.patch("qclib.editor.ui"):
@@ -733,7 +747,11 @@ class Rest(Base):
         self.assertEqual(e.lines, ["one", "xthree"])
 
     def test_wide_text(self):
-        """Scrolling and wrapping count columns, not characters."""
+        """Scrolling and wrapping count columns, not characters.
+
+        The last line is about numbers: a size just below 1024 K is shown as 1.0 M, and an
+        impossible date as "?".
+        """
         self.assertEqual([term.drop("日本x", n) for n in range(6)], ["日本x", " 本x", "本x", " x", "x", ""])
         self.assertEqual(widgets.wrap("日本語日本語", 5), ["日本", "語日", "本語"])
         self.assertEqual(widgets.wrap("  one two three", 9), ["  one two", "three"])
@@ -769,14 +787,17 @@ class Rest(Base):
         self.assertEqual(f(["x_1.t"], mask="[N].[E]", find=r"(\w)_(\d)", repl=r"\2\1", re=True), ["1x.t"])
 
     def test_multi_rename_fails(self):
-        """If a step fails halfway, every file gets its old name back and nothing is overwritten."""
+        """If a step fails halfway, every file gets its old name back and nothing is overwritten.
+
+        After that the same renaming without the failure, in which three files change names in a circle.
+        """
         for n in "abc":
             self.w("d/" + n, n)
         new = lambda names, v: ["b", "c", "a"]
         rename, calls = os.rename, []
 
         def fail(a, b):
-            """The fifth renaming fails: then one or two files have their new name already."""
+            """The fifth renaming fails. The first three gave temporary names, so one file has its new name."""
             calls.append(a)
             if len(calls) == 5:
                 raise OSError(errno.EIO, "I/O error")
@@ -840,7 +861,8 @@ class Extras(Base):
         self.w("f", "x")
         git._read(self.t)
         self.assertEqual(git.marks(self.t), {"f": "+"})
-        # A program that leaves a trace if it ever runs, first as file system monitor, then as filter.
+        # A program that leaves a trace if it ever runs, first as file system monitor. Further on it
+        # checks signatures, and at the end it is a filter: then there are no marks at all.
         bad = self.w("bad.sh", f"#!/bin/sh\ntouch {self.t}/ran\n")
         os.chmod(bad, 0o755)
         run("config", "core.fsmonitor", bad)
@@ -873,7 +895,11 @@ class Extras(Base):
         self.assertIsNone(v.find(["nothing"]))
 
     def test_autostart(self):
-        """Switching on twice gives one block, and switching off restores the file, for several beginnings."""
+        """Switching on twice gives one block, and switching off restores the file, for several beginnings.
+
+        Empty lines at the start and end are not compared. With a shell that is not supported, such as
+        fish, switching on is an error.
+        """
         from unittest import mock
         from qclib import autostart
 
@@ -960,7 +986,10 @@ class Themes(unittest.TestCase):
         return sum(a * b for a, b in zip((0.2126, 0.7152, 0.0722), rgb(term.COL[name][0])))
 
     def test_readable(self):
-        """Contrast as in the WCAG: at least 4.5, and 7 (AAA) for high contrast."""
+        """Contrast as in the WCAG: at least 4.5, and 7 (AAA) for high contrast.
+
+        The older themes (Norton, night, C64, black and white) are not held to this.
+        """
         for name in ("contrast", "cb-rg", "cb-by", "light", "green", "amber"):
             theme = term.THEMES[name][1]
             self.assertEqual(set(theme), set(term.NORTON), name)
@@ -1050,7 +1079,11 @@ class Docs(unittest.TestCase):
             self.assertEqual(blocks(folder + "/install.md"), english, folder)
 
     def test_guides(self):
-        """The quick guides have the same commands and keys, link to all others, and name the menus as QC does."""
+        """The quick guides have the same commands and keys, link to all others, and name the menus as QC does.
+
+        Compared with the English one: the blocks with commands, everything between backquotes, and the
+        number of rows in the tables.
+        """
         code = lambda t: (re.findall(r"^```sh\n(.*?)^```", t, re.S | re.M), sorted(re.findall(r"(?<!`)`[^`\n]+`", t)))
         keys = lambda t: len(re.findall(r"^\| .* \|$", t, re.M))
         english = self.text(self.GUIDES["en"])

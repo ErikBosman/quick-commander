@@ -12,7 +12,7 @@ characters. A column on the screen is something else, because of tabs and wide c
 width(), col() and at_col() convert between the two.
 
 Editor.run() shows the editor on the full screen until it is closed. Other modules also use
-write_file(), the safe way to save, for QC's own settings.
+write_file(), the safe way to save, for QC's own settings and for the start-up file of the shell.
 """
 
 import os
@@ -85,10 +85,11 @@ def write_file(path, data):
     to a temporary file, which then takes the place of the old one in a single step. If the disk
     fills up or the power fails halfway, the old file is still complete.
 
-    But the result is a new file, and that is not always right. It would belong to the current
-    user instead of the owner (the group can be put back, if the user is in it), a hard link under another name would keep the old contents, and a
-    device cannot be replaced at all. In those cases the existing file is overwritten, without that
-    protection. Raises OSError when saving fails.
+    But the result is a new file, and that is not always right. It would belong to the current user
+    instead of the owner, a hard link under another name would keep the old contents, and a device
+    cannot be replaced at all. The group can be put back, but only if the user is in it. In all those
+    cases, and when no new file can be made in the folder, the existing file is overwritten, without
+    that protection. Raises OSError when saving fails.
     """
     path = os.path.realpath(path)  # follow symbolic links, so that the link stays and its target changes
     st = os.stat(path) if os.path.exists(path) else None
@@ -139,14 +140,15 @@ def write_file(path, data):
 
 
 class Editor:
-    """One open file. cy/cx is the cursor, mark the other end of a selection.
+    """One open file: its text, the cursor, the selection and what can be undone.
 
     path, title     the file, and the name shown in the title bar
     lines           the text: a list of strings without line breaks, always at least one
     crlf            True if the file has Windows line ends, which are put back when saving
     binary          True if there are zero bytes in it; only shown as a warning
     mtime           change time of the file in ns when it was read or saved, None if it is new
-    y, x            the cursor: line, and index in that line (cy, cx in the methods below)
+    y, x            the cursor: line, and index in that line. In the methods below, cy and cx are a new
+                    place for it
     goal            column that the cursor wants to be in when moving up and down, so that it returns
                     there after a short line
     top, left       first visible line, and number of columns scrolled to the right
@@ -169,7 +171,8 @@ class Editor:
         """Read the file; one that does not exist yet starts empty and is made when saving.
 
         title: name to show if it differs from path, such as for a file in an archive. line: where
-        to put the cursor. Raises OSError if it cannot be read, is not an ordinary file or is too large.
+        to put the cursor, counted from 0. Raises OSError if it cannot be read, is not an ordinary file or
+        is too large.
         """
         self.path, self.title = path, title or path
         # enc is not used further: reading and saving are always in UTF-8.
@@ -202,6 +205,7 @@ class Editor:
         head = self.lines[:400]
         tabs = sum(l.startswith("\t") for l in head)
         self.tab = "\t" if tabs > sum(l.startswith("  ") for l in head) or "makefile" in path.lower() else "    "
+        # repl is not used: replace_dialog() keeps the replacement to itself.
         self.pat, self.repl, self.changed = None, "", False
         self.h = 1
 
@@ -210,7 +214,8 @@ class Editor:
         """True if the text differs from what was last saved.
 
         It compares the length of undo with that at the time of saving, so undoing back to the saved
-        version makes the file unmodified again. The second part is for saved == -1.
+        version makes the file unmodified again. If saved is -1 the first part is always true, since a
+        length is never negative; the second part only confirms that.
         """
         return self.saved != len(self.undo) or bool(self.undo and self.saved < 0)
 
@@ -220,7 +225,8 @@ class Editor:
 
         This is the only method that changes the text, apart from undo and redo. a == b inserts lines, and
         an empty new deletes them. tag names a kind of change of which successive ones form one
-        step, such as "typ" for typing: undo then takes back a piece of text and not one letter.
+        step, such as "typ" for typing: undo then takes back a piece of text and not one letter. A
+        selection ends here; indent() puts it back afterwards.
         """
         old = self.lines[a:b]
         u = self.undo[-1] if self.undo else None
@@ -634,7 +640,7 @@ class Editor:
             self.y, self.x = n - 1, len(self.lines[-1])
         else:
             return False
-        self.goal = self.col()  # for every movement except up and down
+        self.goal = self.col()  # for every movement except up and down, also by a page
         return True
 
     def click(self, k):

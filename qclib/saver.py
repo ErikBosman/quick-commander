@@ -2,8 +2,9 @@
 
 Each kind is a class with a method frame(t), which draws one picture for the time t, in
 seconds. run() clears the screen, calls frame() about twenty times a second and stops at
-the first key or click. Everything is calculated from the time and not from the number of
-pictures, so the speed is the same on a slow connection.
+the first key or click. All movement is calculated from the time and not from the number of
+pictures, so the speed is the same on a slow connection. Only the chance that a new star or meteor
+appears is per picture.
 """
 
 import curses
@@ -30,7 +31,7 @@ def _put(y, x, s, a):
     """Write s at row y, column x, cut off at the right edge.
 
     Unlike ui.put() it takes an attribute instead of a style name, as these colours are not
-    part of the theme. Positions outside the screen are normal here, because stars fly off it.
+    part of the theme. Positions outside the screen are normal here, because a meteor flies off it.
     curses also raises an error after writing the very last cell of the screen, since the
     cursor cannot move on from there; the character is on the screen by then, so that is ignored.
     """
@@ -92,8 +93,9 @@ class Stars:
             self.meteor = [random.uniform(0, ui.h / 3), random.uniform(0, ui.w * 0.7), t]
         if self.meteor:
             y, x, t0 = self.meteor
-            # The head has flown d columns by now. Nine pieces follow it, each 1.6 columns further back and
-            # fainter. It drops 0.28 row per column, as cells are about twice as high as they are wide.
+            # The head has flown d columns by now. It is the first of nine pieces; each next one is 1.6 columns
+            # further back, and towards the end they get fainter. It drops 0.28 row per column, as cells are
+            # about twice as high as they are wide.
             d = (t - t0) * 45
             for i in range(9):
                 p = d - i * 1.6
@@ -122,11 +124,11 @@ class Warp:
         self.s, self.t = [], None
 
     def frame(self, t):
-        # Seconds since the last picture. The maximum prevents a jump after the program stood still.
         """Move all stars closer and draw them.
 
         A star that passes the eye or leaves the screen starts again far away, at a random place.
         """
+        # Seconds since the last picture. The maximum prevents a jump after the program stood still.
         dt = min(0.2, t - self.t) if self.t else 0.04
         self.t = t
         # One star for each 22 cells.
@@ -155,7 +157,7 @@ CLASSES = {"stars": Stars, "warp": Warp}
 
 
 def run(kind="stars"):
-    """Show the screensaver until a key is pressed or the mouse is clicked.
+    """Show the screensaver until a key is pressed, or a mouse button or the wheel is used.
 
     kind: "stars" or "warp". Anything else, such as "mix", takes turns, changing every minute.
     Afterwards the whole screen is redrawn by the caller; clearok() makes sure that nothing of
@@ -170,7 +172,8 @@ def run(kind="stars"):
         curses.curs_set(0)
     except curses.error:
         pass
-    # erase() fills the screen with this background; otherwise it would be the colour of the theme.
+    # erase() fills the screen with this background; otherwise it would be the terminal's own, which can be
+    # any colour. (The themes don't need this, because every layer fills its own part of the screen.)
     ui.scr.bkgdset(" ", black)
     try:
         while True:

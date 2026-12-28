@@ -62,12 +62,13 @@ def enabled():
 
 
 def enable(on):
-    """Add or remove the block.
+    """Add the block (on is True) or remove it.
 
-    Raises OSError for an unknown shell or when the file can't be written. The old block is
-    always removed first, so there is never more than one, and an older version of the block
-    is replaced. write_file() writes to a temporary file first: a half-written start-up file
-    could leave the user without a working shell.
+    Nothing happens if it is already as wanted, so there is never more than one. That also means
+    that a block made by an older version of QC stays as it is; switching the option off and on
+    again replaces it. Raises OSError when adding for an unknown shell, or when the file can't be
+    read or written. write_file() writes to a temporary file first where it can: a half-written
+    start-up file could leave the user without a working shell.
     """
     if on == enabled():
         return

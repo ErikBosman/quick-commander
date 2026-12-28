@@ -11,8 +11,9 @@ Main ideas:
 
   Panels       self.p holds the left and right panel.Panel, self.a is the number of the active one.
                Methods often start with c = self.cur (active) and o = self.other.
-  Main thread  everything here runs in it, dialogs included. Copying, moving and deleting are jobs
-               with a thread of their own (ops.py); tick() looks regularly at what they need.
+  Main thread  everything here runs in it, dialogs included; only dirsize() hands work to another
+               thread, with widgets.busy(). Copying, moving and deleting are jobs with a thread of
+               their own (ops.py); tick() looks regularly at what they need.
   Errors       a method that can't do its work raises OSError with a text for the user. run() shows
                it in a dialog. That way hardly any method needs its own error handling.
   File system  a panel can show an archive, another computer, or the disk as root. Methods that need
@@ -105,7 +106,6 @@ class App:
     }
 
     def __init__(self, paths=()):
-        # cfg: the settings. hot: favourite folders (Ctrl+D). visits: visited folders with a score.
         """Read the state of the previous session and make both panels.
 
         paths are the folders from the command line, at most two: the left and the right panel. Without
@@ -113,8 +113,10 @@ class App:
         Nothing is drawn here and no folder is read; run() does that.
 
         state.json may be missing, damaged or from another version, and that must never stop the program
-        from starting. So whatever can't be used is skipped and the default stays.
+        from starting. So whatever can't be used is skipped and the default stays. The parts are read one
+        by one, in the order cfg, hot, visits, history; after a damaged part the ones behind it are skipped too.
         """
+        # cfg: the settings. hot: favourite folders (Ctrl+D). visits: visited folders with a score.
         self.cfg, self.hot, self.visits = dict(self.CFG), [], Visits()
         self.root, self.root_seen = None, 0  # the panels' view as root, and when sudo last agreed
         # st: the contents of state.json, see save() for its layout.
@@ -170,7 +172,9 @@ class App:
         self.esc = 0
         # Where the menu was the last time, (menu, item), to open it there again.
         self.menu_pos = (1, 0)
-        # (folder, git branch or None) for the command line, so that it isn't looked up on every drawing.
+        # ((file system, folder), git branch or None) for the command line, so that it isn't looked up on
+        # every drawing. The file system is part of it, because the same path as root, on another computer or
+        # in an archive is another folder. "" is no such pair, so it means: look it up again.
         self.branch = ("", None)
         # True ends the loop in run().
         self.quit = False
@@ -193,8 +197,8 @@ class App:
     def save(self):
         """Write settings, history and open tabs to state.json.
 
-        Called on quitting and after changing a setting. The selection, the filter and the history of a
-        tab are not kept. A failure is ignored: with a full disk or a read-only home folder the program
+        Called on quitting and after changing a setting. The cursor, the selection, the filter and the
+        history of a tab are not kept. A failure is ignored: with a full disk or a read-only home folder the program
         must still be able to quit normally.
         """
         # These are changed elsewhere while the program runs, so copy them back first.
@@ -421,7 +425,7 @@ class App:
             ui.put(0, w - swidth(t), t, "menu")
         ui.put(h - 2, 0, "", "cmd", w)
         c = self.cur
-        # Look up the branch only in another folder; reload() empties the memory.
+        # Look up the branch only in another folder or file system; reload() empties the memory.
         if self.branch[0] != (c.fs, c.path):
             self.branch = ((c.fs, c.path), git.branch(c.path) if c.fs.local else None)
         x = 0
@@ -471,12 +475,14 @@ class App:
             self.save()
 
     def tick(self):
-        # A copy of the list, because items are removed on the way.
         """Everything that has to happen without a key: jobs, changes on disk, the screensaver.
 
-        Called after every key and at least once a second. Jobs may not touch the screen from their own
-        thread; they leave a question in j.question and wait, and here it is asked and answered.
+        run() calls this each time it has waited for a key: before that key is carried out, and also when
+        none came, so at least once a second. While a dialog, the viewer or the editor is open it isn't
+        called. Jobs may not touch the screen from their own thread; they leave a question in j.question and
+        wait, and here it is asked and answered.
         """
+        # A copy of the list, because items are removed on the way.
         for j in list(ops.JOBS):
             if j.question:
                 ops.serve(j)
@@ -607,8 +613,8 @@ class App:
             if k.startswith("a-") and len(k) == 3 and k not in self.keys:
                 c.qs = ""
                 return self.key(k[2])
-        # With text, Tab completes a name; complete() returns False if there is nothing to complete, and
-        # then Tab goes to the other panel after all.
+        # With text, Tab completes a name; complete() returns False if there is no word before the cursor or
+        # the panel isn't local, and then Tab goes to the other panel after all.
         if k == "tab" and not empty and self.complete():
             return
         f = self.keys.get(k)
@@ -625,13 +631,13 @@ class App:
         self.cmd.handle(k)
 
     def mouse(self, k):
-        # The bottom line shows the function keys; a click there is the same as the key itself.
         """Handle mouse event k: function keys, menu bar, tree, column titles and files.
 
         One click puts the cursor somewhere and makes that panel active; a double click opens. The right
         button and Ctrl+click select. The wheel moves the cursor in the panel under the mouse, which
         doesn't have to be the active one; in quick view it scrolls the text.
         """
+        # The bottom line shows the function keys; a click there is the same as the key itself.
         if k.kind == "down" and k.y == ui.h - 1:
             return self.key(fkey_at(k.x) or "")
         if k.kind == "down" and k.y == 0 and self.cfg["menubar"]:
@@ -685,7 +691,9 @@ class App:
 
         The first that fits: ".." goes up; a folder is opened; the user's file associations; an archive is
         opened as a folder; else open_default(). The associations come before archives, so the user can
-        decide for example that a .cbz goes to a comic reader.
+        decide for example that a .cbz goes to a comic reader. Office documents and e-books are zip files
+        inside, but nobody wants to see them as a folder: of the zip types only those in vfs.BROWSE_ZIP are
+        opened that way, and the others go to open_default().
         """
         c, e = self.cur, self.cur.entry
         path = c.full()
@@ -817,9 +825,9 @@ class App:
         far = c.fs if isinstance(c.fs, vfs.ShellFS) else None
 
         def go():
+            """The part on the normal screen: show the command and run it."""
             # Show the prompt as a shell would. 1;36 is bold cyan, 33 further on is yellow, 0 is back to normal.
             # clean() replaces control characters, so that an odd name can't send commands to the terminal.
-            """The part on the normal screen: show the command and run it."""
             print(f"\x1b[1;36m{clean(c.fs.label(c.path))}\x1b[0m> {clean(line)}", flush=True)
             if far:
                 argv = far.tty(f"cd {shlex.quote(c.path)} && {line}")
@@ -839,7 +847,7 @@ class App:
         self.reload()
 
     def execute(self):
-        """Run the command line. cd, exit and ? are handled by QC itself.
+        """Run the command line. cd, exit, quit and ? are handled by QC itself.
 
         cd has to be done here: a shell that is started would only change its own folder and then stop.
         """
@@ -862,7 +870,8 @@ class App:
             except ValueError:
                 arg = m[1]
             c = self.cur
-            # "cd -" is back to the previous folder, as in a shell.
+            # "cd -" is back to the previous folder, as in a shell. It is one step in the history of the panel, like
+            # Alt+Left, so a second time goes further back; in a shell that would return to where one was.
             if arg == "-":
                 return c.travel(-1)
             if c.fs.local:
@@ -882,7 +891,7 @@ class App:
         self.shell(line)
 
     def complete(self):
-        """Tab completion on the command line. False if there is nothing to complete.
+        """Tab completion on the command line. False if the key was of no use here.
 
         Works for names of files, and for the first word also for programs. False means that there is no
         word before the cursor or that the panel isn't local; Tab then has its normal meaning. True means
@@ -1145,7 +1154,8 @@ class App:
             dfs, dst, into = o.fs, o.path, True
         else:
             # A typed path is one on the local disk if the source is local, or if it starts with / or ~. For a
-            # source elsewhere, only a bare name is left: a new name in that same place.
+            # source elsewhere, only a bare name is left: a new name in that same place. With here=True and a
+            # source elsewhere it is always about that place, so there a path is one on that side.
             local = c.fs.local or to.startswith(("/", "~")) and not here
             if not local and not (here or "/" not in to):
                 return error(T("Enter a full path."))
@@ -1221,10 +1231,11 @@ class App:
         if not c.fs.writable:
             return error(T("This archive type is read-only."))
         perm = perm or not self.cfg["trash"] or not c.fs.local
+        # The first six names, and how many more there are.
         names = "\n".join("  " + fit_mid(e.name, 54) for e in es[:6]) + (
             T("\n  … and {0} more").format(len(es) - 6) if len(es) > 6 else ""
         )
-        # The first six names, and how many more there are. Button 0 is "Delete".
+        # Button 0 is "Delete".
         if (
             ask(
                 T("Delete permanently") if perm else T("Move to trash"),
@@ -1645,7 +1656,7 @@ class App:
                 return self.cd(self.hot[i], LOCAL)
 
     def dir_history(self):
-        """Alt+F8: folders visited before, the most used first; see visits.py.
+        """Alt+F8 or Ctrl+F: folders visited before, those used often and recently first; see visits.py.
 
         The present folder is left out. A folder that no longer exists is forgotten when it is chosen, and
         cd() then says why it can't be opened.

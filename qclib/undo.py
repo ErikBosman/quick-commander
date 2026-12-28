@@ -32,7 +32,7 @@ def forget(file):
     """Something left the trash in another way, so Ctrl+Z must not look for it.
 
     file: its path inside the trash. It is removed from every batch, and batches that become
-    empty disappear. STACK[:] changes the list itself instead of making a new one, because
-    other modules hold on to the same list.
+    empty disappear. STACK[:] changes the list itself instead of making a new one, so that it
+    stays the same list for everybody who uses it.
     """
     STACK[:] = [b for b in ([i for i in batch if i[0] != file] for batch in STACK) if b]

@@ -1,4 +1,4 @@
-"""Chinese translation. The keys are the English texts in the code; see i18n.py."""
+"""Chinese translation, in simplified characters. The keys are the English texts in the code; see i18n.py."""
 
 TEXT = {
     "Cancel": "取消",

@@ -1,7 +1,7 @@
 """Viewer (F3): text, hex, C64 BASIC, search; also used for Quick view.
 
-The file is mapped into memory instead of read, and only the rows on screen are worked
-out. That is why a file of many gigabytes opens at once.
+A large file (more than 32 MiB) is mapped into memory instead of read, and only the rows on
+screen are worked out. That is why a file of many gigabytes opens at once.
 
 The place in the file is therefore a byte offset and not a line number: counting lines would
 mean reading everything before it. Moving up and down looks for the nearest line break around
@@ -26,8 +26,9 @@ from .i18n import T
 from .term import Mouse, clean, commas, cut, cwidth, drop, fit, swidth, ui
 from .widgets import choose, error, form, prompt
 
-# Encodings to choose from with F8. UTF-16 is not offered there: a file that starts with its byte
-# order mark is recognised, and converted when it is opened.
+# Encodings to choose from with F8. The last one, UTF-16, is not offered there: a file that starts with
+# its byte order mark is recognised, and converted when it is opened. That is only done for the "little
+# endian" form (low byte first), the one that Windows writes.
 ENCODINGS = ["utf-8", "cp1252", "latin-1", "cp437", "cp850", "utf-16-le"]
 # Longest line in bytes. Longer lines are shown in pieces of this size, so that a file without line
 # breaks (binary, or JSON on one line) does not have to be searched from end to end for each row.
@@ -110,7 +111,8 @@ def highlight(line, lang):
 
     Each line is treated by itself. That is not perfect, for instance in a string of several
     lines, but it means that any place in a large file can be shown without reading what is
-    before it. lang may be None: then everything is ordinary text.
+    before it. The viewer even calls this for each screen row of a wrapped line. lang may be None: then
+    everything is ordinary text.
     """
     if not lang:
         return [(line, "text")]
@@ -148,8 +150,9 @@ def highlight(line, lang):
         flags = re.I if lang in (_ASM, _BAS) else 0  # capitals do not matter in these two
         # str  "…" with \x as escape; the closing quote may be missing. '…' and `…` need theirs, so
         #      that a single apostrophe in a text does not colour the rest of the line.
-        # num  not directly after a letter: digits, also with $ % # or 0x in front, as in $D020 or
-        #      #$01. In BASIC simply digits, as in GOTO100.
+        # num  not directly after a letter: digits, also with $, %, # or 0x in front, as in $01, #10 or
+        #      0x1F. What follows the sign must start with 0-9, so $D020 and 0xFF are not coloured. In
+        #      BASIC simply digits, as in GOTO100, also with $ in front.
         # kw   whole words only: no letter, digit, "." or "$" before it and no letter or digit after
         #      it. In BASIC without that condition, because there FORI=1TO10 is normal.
         # Strings come first: a comment sign within a string is part of the string.
@@ -281,7 +284,7 @@ def basic_list(data):
 class Viewer:
     """Shows one file. top is the byte offset of the first row on screen.
 
-    raw    the contents as they are in the file: bytes, or a memory map
+    raw    the contents as they are in the file: bytes, or a memory map; UTF-16 is converted to UTF-8
     data   what is shown; differs from raw for a BASIC listing. Offsets always refer to data
     basic  the listing if the file is shown as BASIC, otherwise None
     enc    encoding for text
@@ -292,7 +295,8 @@ class Viewer:
     pat    compiled search pattern (for bytes), or None
     hit    place of the match that was found, as (start, end) in data, or None
     rect   where it was last drawn: (row, column, height, width); movement depends on the size
-    last   offset up to which the screen shows the file, for the percentage
+    last   how far the screen shows the file, for the percentage: in text the offset of the last row on
+           screen, in hex the end of that row, and the size of data if there is room left below the end
 
     A viewer can be used once: run() closes the file at the end.
     """
@@ -303,7 +307,8 @@ class Viewer:
         title      name in the title bar; its extension decides about colours and BASIC
         path       the file to open; only used without data
         lang       language for the colours, if the title does not tell
-        start_hex  True or False chooses the view; None decides by the contents
+        start_hex  True or False chooses the view; None decides by the contents. A BASIC listing is only
+                   made at once with None; otherwise F9 can do it
 
         Raises OSError when the file cannot be opened.
         """
@@ -362,8 +367,11 @@ class Viewer:
         """Offset where the line that contains offset off starts.
 
         Looks back over MAXLINE bytes at most. If there is no line break there, the line is so long
-        that it is shown in pieces, and the start of a piece is a multiple of MAXLINE. If off is
-        such a multiple itself, the result is the piece before it, so that up() can always go back.
+        that it is shown in pieces, and the start of a piece is taken to be a multiple of MAXLINE. If off
+        is such a multiple itself, the result is the piece before it, so that up() can always go back.
+
+        split() counts its pieces from the start of the line. Those are the same places only if the line
+        starts at a multiple too, as in a file that is one long line.
         """
         i = self.data.rfind(b"\n", max(0, off - MAXLINE), off)
         if i >= 0:
@@ -455,7 +463,8 @@ class Viewer:
         """Bytes per row in the hex view: 16 if there is room for them, otherwise 8.
 
         16 bytes need 76 columns: 10 for the offset, 3 for each byte, 2 for the spaces after each
-        group of 8, and 16 for the characters. 8 bytes fit in a panel.
+        group of 8, and 16 for the characters. 8 bytes need 43; in a narrower panel the last characters
+        are left out.
         """
         return 16 if self.rect[3] >= 76 else 8
 
@@ -563,7 +572,8 @@ class Viewer:
         # The contents first, because that sets self.last.
         mode = "Hex" if self.hex else "BASIC" if self.basic else self.enc
         pct = min(100, self.last * 100 // size) if size else 100
-        # The size is that of the file itself, also when a BASIC listing is shown.
+        # The size is that of the file itself, also when a BASIC listing is shown. For UTF-16 it is the size
+        # after conversion.
         right = f" {mode}   {commas(len(self.raw))} bytes   {pct:3}% "
         ui.put(0, 0, " " + self.title, "bar", ui.w - len(right))
         ui.put(0, ui.w - len(right), right, "bar")

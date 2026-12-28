@@ -7,7 +7,7 @@ user from then on. QC never changes them again.
 Texts between @ signs are translated when the file is created.
 """
 
-# ~/.config/qc/menu, read by user_menu() in app.py. The format is that of the Norton Commander: simple
+# ~/.config/qc/menu, read by user_menu() in app.py. The format is modelled on that of the Norton Commander: simple
 # enough to edit without a manual, and the comments at the top explain it to the user.
 MENU_DEFAULT = """\
 # User menu of QuickCommander (F2).
@@ -35,8 +35,10 @@ w  @Count lines in selection@
 z  @Find text in this folder@
     grep -rn --color=auto -- %{@Search for:@} .
 """
-# ~/.config/qc/assoc, read by assoc() in app.py. It has only examples, because without an entry the
-# desktop's own choice (xdg-open) is used.
+# ~/.config/qc/assoc, read by assoc() in app.py. It has only examples, because QC can do without: for a
+# file without an entry, enter() and open_default() in app.py choose. An archive opens as a folder, a
+# program is run, text goes to the viewer, and anything else to the choice of the desktop, if there is one
+# (xdg-open).
 ASSOC_DEFAULT = """\
 # File associations: mask = command. The first match wins on Enter.
 # %f is the file. A & at the end starts the program without waiting for it.

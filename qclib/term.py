@@ -386,7 +386,8 @@ class KeyParser:
 
         Returns a key name, a Mouse or a Paste, or None when the buffer is empty or holds only the
         start of something. flush=True says that no more bytes are coming for now: a lone Esc is
-        then the Esc key, and an unfinished sequence is thrown away. Sequences that are complete
+        then the Esc key, and an unfinished sequence is thrown away. Only an unfinished paste gets more
+        time, see step 3; until then the answer stays None. Sequences that are complete
         but unknown are skipped without a sign, so they never appear as loose characters.
         """
         while self.buf:
@@ -442,7 +443,7 @@ class KeyParser:
                     return "esc" if len(b) == 2 else None
                 self._take(m.end())
                 k = self._csi(m[1].decode(), m[2].decode())
-                # None: a sequence without a meaning here, such as the release of an unknown key.
+                # None: a sequence without a meaning here, such as the wheel pushed to the side.
                 if k:
                     return k
                 continue
@@ -469,7 +470,9 @@ class KeyParser:
             if not n:
                 return None
             self._take(1 + n)
-            # Useful where the desktop or the terminal keeps the function keys for itself.
+            # Useful where the desktop or the terminal keeps the function keys for itself. This is Alt with a
+            # digit, or Esc and a digit so fast that they arrive together. App.key() takes care of an Esc
+            # with a digit shortly after it.
             if k.isdigit() and k.isascii():  # Alt/Esc + digit = function key
                 return "f10" if k == "0" else "f" + k
             if k:
@@ -621,7 +624,7 @@ NORTON = {
     "sel": ("yellow", "blue"),  # selected files
     "cur": ("black", "cyan"),  # the cursor bar
     "cursel": ("yellow", "cyan"),  # the cursor bar on a selected file
-    "curoff": ("white", "steel"),  # the cursor in the panel that is not active
+    "curoff": ("white", "steel"),  # not used: Panel.style() shows no cursor in the panel that is not active
     "dir": ("white", "blue"),  # folders
     "exec": ("lgreen", "blue"),  # programs; also "added" marks of git
     "link": ("cyan", "blue"),  # symbolic links
@@ -673,7 +676,7 @@ def _recolor(bg, fg, dim, on_bg, on_fg="black", bar=None):
     dim    less important text there, in place of cyan
     on_bg  background in place of cyan (cursor, menus, function keys)
     on_fg  text on on_bg, in place of black
-    bar    another background for the cyan parts that are not a cursor, if wanted
+    bar    another background for the cyan parts that are not a cursor, if wanted; no theme uses it now
 
     Grey dialogs and red errors keep their colours. Returns a new dictionary; callers change
     single styles in it afterwards.
@@ -703,7 +706,7 @@ def _black(fg, dim, accent, **more):
     for k, (f, b) in NORTON.items():
         if b == "cyan":
             t[k] = ("black", accent)
-        # Already on black in NORTON: command line, function key numbers, shadow.
+        # Already on black in NORTON: command line, function key numbers, chosen menu line, shadow.
         elif b == "black":
             t[k] = (f, b)
         else:
@@ -732,9 +735,10 @@ def _monitor(name):
     return t | {"err": ("black", hi), "err.t": ("black", hi), "err.on": (hi, "black"), "link": (lo, "black")}
 
 
-# The tests check that every new theme is readable, and that the colour-blind ones keep
-# their meaning in a simulation. No theme relies on colour alone: selected files also have
-# a √, git marks are different characters, and root mode says "root:" in the title.
+# The tests calculate whether the themes made for reading well (contrast, cb-rg, cb-by, light, green
+# and amber) have enough contrast, and whether the colours of the two colour-blind ones stay different
+# in a simulation. Most things don't rely on colour alone: git marks are different characters, root mode
+# says "root:" in the title, and selected files also have a √, except in the brief view.
 # id -> (name for the user, styles). The id is stored in the settings; the name is translated with
 # T() when it is shown. Every theme has all styles of NORTON.
 THEMES = {
@@ -764,7 +768,7 @@ THEMES = {
         "Black and white",
         {
             # Ordinary text, frames and bars are grey on black or the reverse. What stands for a kind
-            # of file or for an error keeps the colour it has in NORTON.
+            # of file or for an error keeps the colour it has in NORTON; only links are grey too.
             **_recolor("black", "grey", "grey", "grey"),
             "dlg.t": ("black", "grey"),
             "cursel": ("red", "grey"),
@@ -776,7 +780,7 @@ THEMES = {
     ),
     "contrast": (
         # Text must have a contrast of at least 7 to 1, the strictest level (AAA) of the WCAG
-        # guidelines for accessibility; for the other themes the tests ask 4.5 to 1.
+        # guidelines for accessibility; for the other themes that the tests check, 4.5 to 1 is enough.
         "High contrast, black",
         _black(
             "white",
@@ -933,7 +937,7 @@ class UI:
         self.theme = "norton"
         # True while QC has the terminal; False before start() and while another program runs.
         self.active = False
-        # Time of the last key; the main screen uses it to start the screensaver.
+        # Time of the last key or mouse event; the main screen uses it to start the screensaver.
         self.last_key = time.monotonic()
         # Height and width in cells. The usual 24x80 until start() knows the real size.
         self.h, self.w = 24, 80
@@ -1136,7 +1140,8 @@ class UI:
     def redraw(self):
         """Draw all layers and send the changes to the terminal.
 
-        Each layer can set self.cursor; the last one to do so wins, and that is the top one.
+        Each layer can set self.cursor, and the last one to do so wins: the highest layer that wants a
+        cursor. A layer without an input field does not hide the cursor of one below it.
         """
         self.cursor = None
         self.scr.erase()

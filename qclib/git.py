@@ -4,8 +4,8 @@ Status runs in a background thread, so a huge repository never blocks the panel;
 when git is done.
 
 Running git in a folder you merely look at is a risk: a repository can configure programs that git then
-starts. Hooks and fsmonitor are therefore switched off, and a repository that brings its own filters
-gets no marks at all.
+starts. Hooks, fsmonitor and the checking of signatures are therefore switched off (see run()), and a
+repository that brings its own filters gets no marks at all (see check()).
 
 How it fits together: panel.py calls refresh() when it has read a folder, and marks() each time it
 draws. The branch is shown by branch(), which only reads a small file and so is cheap enough to call
@@ -66,7 +66,7 @@ def parse(out, prefix):
     state in the index (what goes into the next commit), Y the state on the disk. With -z the items end
     with a zero byte and names are written as they are, without quotes.
 
-    The marks: "·" ignored, "+" new, "M" changed, "!" conflict.
+    The marks: "·" ignored, "+" new, "M" changed (also renamed or deleted), "!" conflict.
     """
     # An iterator, so that the loop below can also take the next item itself.
     marks, items = {}, iter(out.split("\0"))
@@ -200,5 +200,8 @@ def refresh(path):
 
 
 def marks(path):
-    """{name: mark} for a folder as read last, or None if there is nothing (yet). See parse()."""
+    """{name: mark} for a folder as read last, or None if there is nothing (yet).
+
+    The key can also be None, for a mark that counts for everything in the folder; see parse().
+    """
     return _marks.get(path)

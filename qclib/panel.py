@@ -71,8 +71,6 @@ _names = {}
 
 
 def natural(s):
-    # isdigit() is also true for characters such as a raised 2, which int() does not accept; the
-    # pattern leaves those in the text pieces, and isascii() keeps them away from int().
     """Sort key that puts "file2" before "file10", without looking at upper or lower case.
 
     The name is split into pieces of text and pieces of digits, and each piece becomes a
@@ -81,6 +79,8 @@ def natural(s):
     Because the group in the pattern is a capturing one, re.split() also returns the digits
     themselves. The result always starts with text, if need be the empty string.
     """
+    # isdigit() is also true for characters such as a raised 2, which int() does not accept; the
+    # pattern leaves those in the text pieces, and isascii() keeps them away from int().
     return [(0, int(p), "") if p.isdigit() and p.isascii() else (1, 0, p) for p in re.split(r"([0-9]+)", s.lower())]
 
 
@@ -138,8 +138,8 @@ class Tab:
     """
 
     def __init__(self, fs=LOCAL, path="/"):
-        # The file system (vfs.FS) and the folder in it; always an absolute path with "/".
         """A new tab at folder path of file system fs, with the default view and sorting."""
+        # The file system (vfs.FS) and the folder in it; always an absolute path with "/".
         self.fs, self.path = fs, path
         # cur: index in Panel.entries of the entry under the cursor. top: index of the first visible one.
         self.cur = self.top = 0
@@ -160,11 +160,11 @@ class Panel:
     """
 
     def __init__(self, tabs, active=0):
-        # All tabs, and the index of the active one.
         """tabs is a list with at least one Tab; active is the index of the one to show.
 
         Nothing is read here: load() does that, so that the program can first finish starting up.
         """
+        # All tabs, and the index of the active one.
         self.tabs, self.t = tabs, active
         # entries: the vfs.Entry objects on screen, sorted and filtered, usually with ".." first.
         # err: why the folder could not be read, or "".
@@ -176,7 +176,8 @@ class Panel:
         # Place on the screen as (first row, first column, height, width). App.draw() sets it before each
         # drawing; the values here only count until then.
         self.rect = (1, 0, 10, 40)
-        # The column titles as they were last drawn: (first column, sort order that a click chooses).
+        # The column titles as they were last drawn: (first column, sort order that a click chooses, or ""
+        # for none). App.mouse() uses it; it is not kept up to date in brief view, which has no titles.
         self.heads = []
         # What quick view shows now, together with the key that tells which file it belongs to. The
         # second part is an open Viewer, or a text if there is nothing to show. None = not made yet.
@@ -223,7 +224,6 @@ class Panel:
         return self.fs.join(self.path, e.name) if e else self.path
 
     def _stamp(self):
-        # vfs.Results is a subclass of Local, so comparing the exact type leaves search results out.
         """A number that changes when the folder changes, to notice changes by other programs.
 
         It is the modification time of the folder in nanoseconds; that changes when a name is added,
@@ -232,6 +232,7 @@ class Panel:
         archives, search results, SSH and root, where looking would be pointless or slow. -1 means that
         the folder can't be reached (any more).
         """
+        # vfs.Results is a subclass of Local, so comparing the exact type leaves search results out.
         if not self.fs.local or type(self.fs) is not type(LOCAL):
             return None
         try:
@@ -301,7 +302,8 @@ class Panel:
         that are equal for the key keep their order, also with reverse=True. So sorting by the least
         important thing first and the most important last gives the right result. For "ext" the name is
         part of the key itself, so there "reverse" turns the names around as well. Search results keep
-        the order in which the search delivered them, whatever the panel's sorting is.
+        the order in which the search delivered them, whatever the panel's sorting is; only "none" in
+        reverse turns them around.
         """
         ent = [e for e in self.entries if e.name != ".."]
         up = [e for e in self.entries if e.name == ".."]
@@ -833,7 +835,6 @@ class Panel:
                 ui.put(y + 1 + i, x + 1, fit(fit_mid(l[0], w - 4), w - 2, "^"), l[1])
 
     def draw_quick(self, o):
-        # Imported here and not at the top: nothing else in this module needs them.
         """Quick view: the contents of the file under the cursor of the other panel, o.
 
         The Viewer is kept as long as the same file is under the cursor, so the file is not opened again
@@ -841,6 +842,7 @@ class Panel:
         when the panel is active. A problem is shown as text in the panel and not in a dialog, because
         this happens by itself, while the user only moves the cursor.
         """
+        # Imported here and not at the top: nothing else in this module needs them.
         from .viewer import Viewer
         from .vfs import materialize
 
@@ -979,8 +981,9 @@ class DirTree:
         """Handle a key. False means that it is not one for the tree.
 
         Up and down move; right unfolds, or goes down if it was already open; left folds, or goes to the
-        folder above. Letters search by the start of a name, but only in what is unfolded. App.key() must
-        have drawn the tree before, because the page size comes from draw().
+        folder above; + and - are the same as right and left. Letters search by the start of a name, but
+        only in what is unfolded, and Backspace takes the last letter away. The tree must have been drawn
+        before, because the page size comes from draw().
         """
         if k in ("up", "down", "pgup", "pgdn", "home", "end"):
             # Steps for each key. A billion is simply "as far as possible"; the next line limits it.

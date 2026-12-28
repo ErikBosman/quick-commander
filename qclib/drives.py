@@ -100,6 +100,8 @@ def _udisks(title, verb, dev, suspend):
     cmd = ["udisksctl", verb, "-b", dev]
     # In a window, because unmounting can take long: everything still in memory is written first.
     r = busy(title, lambda task: subprocess.run([*cmd, "--no-user-interaction"], capture_output=True, text=True))
+    # None: udisksctl could not be started; busy() has already shown why. Not after Esc: the work above
+    # never looks at its task, so it can't be stopped halfway and always goes on to the end.
     if r is None:
         raise OSError(T("stopped"))
     # This is in the error text if a password would be needed. Now without --no-user-interaction, so
@@ -128,7 +130,7 @@ def mount(dev, suspend):
 
 
 def remove(disk, suspend):
-    """Unmount everything on a disk, which also writes what is still in memory, and switch it off.
+    """Unmount everything on a disk, which also writes what is still in memory; switch it off if it is USB.
 
     disk is one from disks(). OSError if something cannot be unmounted, for example because it is still
     in use; then the disk must stay connected.

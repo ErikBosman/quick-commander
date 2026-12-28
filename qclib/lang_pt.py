@@ -1,4 +1,7 @@
-"""European Portuguese translation. The keys are the English texts in the code; see i18n.py."""
+"""European Portuguese translation. The keys are the English texts in the code; see i18n.py.
+
+Here a file is a "ficheiro", and "arquivo" means an archive. In Brazil "arquivo" is a file: see lang_pt_BR.py.
+"""
 
 TEXT = {
     "Cancel": "Cancelar",

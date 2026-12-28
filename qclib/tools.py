@@ -1,7 +1,9 @@
 """Tools: find, compare, synchronize, rename, pack, and so on.
 
-Each tool first asks with a dialog and then does its work in busy(), which keeps the
-screen alive and lets Esc stop it.
+Most tools first ask with a dialog and then do their work in busy(), which keeps the
+screen alive and lets Esc stop it. Some start at once, such as disk_usage() and
+duplicates(). sync_dirs() leaves the copying to a job of ops.py, and make_link() is so
+quick that it needs no busy().
 
 How a tool is built
   1. form() shows a dialog and returns {key: value}, or nothing after Cancel. Its fields
@@ -329,17 +331,18 @@ def differences(left, right, task):
     there), "different" or "unreadable". Kept apart from the dialogs, so it can be tested
     without a screen.
     """
-    # a and b are {relative path: (kind, size or target of a link)}, with kind "f" for a
-    # normal file and "l" for a link. x and y are the checksums.
+    # a and b are {relative path: (kind, size or target of a link)}, from FS.tree(). The kind
+    # is "f" for a normal file, "l" for a link, "special" for a device, pipe or socket, and
+    # "unreadable" for a folder that could not be read; those last two have 0 as size. x and y
+    # are the checksums.
     a, b = both(left, right, lambda p: p.fs.tree(p.path, task.status))
     names = [n for n in a if a[n] == b.get(n) and a[n][0] == "f"]  # only these need reading
     x, y = both_sums(left, right, names, task)
     out = []
     # The order of the tests matters: first whether both exist and could be listed, then
     # kind, size and link target, and only then the contents. Of a device, pipe or socket only
-    # the kind counts. Something that could not be
-    # read is reported as such and never counted as equal, because the question is whether
-    # a copy is complete.
+    # the kind counts. Something that could not be read is reported as such and never counted
+    # as equal, because the question is whether a copy is complete.
     for n in sorted(set(a) | set(b), key=natural):
         if n not in b:
             out.append(("left", n))
@@ -525,10 +528,10 @@ def sync_dirs(a, b):
     differences with a proposed action, let the user change it (SyncWin), and after a final
     question start a job (ops.py) that copies and moves files to the trash.
 
-    Only normal files and links are compared; a link is copied as a link. Folders are made when a file in them
-    is copied; empty ones are not copied, and folders are never deleted.
+    Only normal files and links are compared; a link is copied as a link. Folders are made
+    when a file in them is copied; empty ones are not copied, and folders are never deleted.
 
-    Returns what ops.start() returns, or None if nothing was started.
+    Returns the job, which may still be running, or None if nothing was started.
     """
     v = form(
         T("Synchronize folders"),
@@ -1160,7 +1163,8 @@ def tree_size(path, task):
 
     This is the sum of the lengths of the files in bytes, not the space they take on disk
     (disk_usage() shows that). Links are not followed. What can't be read is left out
-    without a message. task.status() gets each folder and raises an exception after Esc.
+    without a message; after an error the rest of that same folder is not counted either.
+    task.status() gets each folder and raises an exception after Esc.
 
     A list of folders still to do is used instead of a function that calls itself, so deeply
     nested folders are no problem. scandir already knows for most items whether they are a
@@ -1266,7 +1270,8 @@ def duplicates(path):
     Looks below path for files with the same contents. paths is a list relative to path with
     the copies of one file after each other, the groups with the largest files first. The
     second value is the set of all copies except the first of each group, ready to be
-    deleted by the user. Returns None if there is nothing to show or the user stops.
+    deleted by the user. Returns None if there is nothing to show, if the user stops, or if the
+    answer to the question at the end is no.
     """
 
     def digest(p, n, task):
@@ -1429,12 +1434,15 @@ def attributes(path, entries):
             For a link found in a subfolder only the owner is changed, that of the link itself.
             Mode and time would go to the file it points to, which may be somewhere else
             entirely. For a chosen link that is what the dialog showed, so there it is done.
+            The owner is that of the link itself for a chosen link too, although the dialog showed
+            the owner of the file it points to.
             """
             task.status(p)
             link = os.path.islink(p)
             try:
-                # The owner first: Linux removes setuid and setgid when the owner changes, and
-                # the chmod after it puts them back.
+                # The owner first: Linux removes setuid and setgid from a file when its owner
+                # changes, and the chmod after it puts them back. That works only if the mode is
+                # set as well (see chmod above): with only another owner they stay away.
                 if uid >= 0 or gid >= 0:
                     os.chown(p, uid, gid, follow_symlinks=False)
                 if chmod and not (link and not top):

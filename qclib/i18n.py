@@ -13,14 +13,19 @@ Texts with values in them use numbered marks, "Copy {0} items to:", which are fi
 after translating: T("Copy {0} items to:").format(n). Numbers let a translation put the
 values in another order. An f-string would not work: it is filled in before T() sees it.
 
-The tests check that every language is complete, has no left-over texts, and uses the
-same marks.
+The tests check that every language is complete, has no left-over texts, uses the same marks
+and keeps the short labels short. They can't check whether a translation is right: all of them
+were made by AI, and mistakes are possible.
+
+To add a language: make lang_xx.py, and add the code to LANGUAGES and, if needed, to THOUSANDS
+and DATES. The tests also ask for a quick guide, docs/quick/xx.md.
 """
 
 import importlib
 
-# Code (with the country after it for a variant) -> name in the language itself, so that people recognise their own language in the list
-# even when the present one means nothing to them. The order is the order of the menu.
+# Code -> name in the language itself, so that people recognise their own language in the list even
+# when the present one means nothing to them. A variant has the country after the code, as in pt_BR;
+# the code is also the last part of the file name, lang_pt_BR.py. The order is the order of the menu.
 LANGUAGES = {
     "en": "English",
     "nl": "Nederlands",
@@ -46,7 +51,7 @@ LANGUAGES = {
     "ar": "العربية",
     "tlh": "tlhIngan Hol",
 }
-# How each language writes numbers and dates; the rest use 1.000 and 31/12/2026.
+# How each language writes numbers and dates. One that is not named here gets 1.000 and 31/12/2026.
 THOUSANDS = dict.fromkeys(("en", "zh", "ja", "ko", "hi", "ar"), ",")
 THOUSANDS |= dict.fromkeys(("fr", "pl", "pt", "ru", "uk"), " ")
 # Patterns for time.strftime(); see date_format().

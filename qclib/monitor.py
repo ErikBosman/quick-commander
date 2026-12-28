@@ -518,9 +518,9 @@ class System(Screen):
         self.disk.update(disk_counters())
         devices = {}  # a btrfs disk is mounted in several places: show it once
         for mp, dev, _ in mounts():
-            # Something without a device file, such as a tmpfs, has only a general word as
-            # device, so there the mount point tells them apart. setdefault keeps the first
-            # place where a disk was found.
+            # Without a device file the mount point tells them apart: a tmpfs has only a general
+            # word as device, and a network disk or zfs a name that is not a path. setdefault
+            # keeps the first place where a disk was found.
             devices.setdefault(dev if dev.startswith("/") else mp, (mp, dev, LOCAL.free(mp)))
         self.mounts = list(devices.values())
         p = processes()
@@ -1046,8 +1046,10 @@ class Services(Screen):
     def key(self, k):
         """Enter opens a longer log of the chosen service, E the errors of the whole computer.
 
-        Both show at most 5000 lines, in the viewer. busy() gives None if the user stopped
-        the reading; then nothing is opened.
+        Both show at most 5000 lines, in the viewer. The function given to busy() waits for one
+        command and never calls task.status(), so Esc can't stop it: the log still opens when the
+        command is done, or after the 20 seconds of output(). busy() gives None only after an
+        unexpected error, which it has then shown itself; then nothing is opened.
         """
         if k == "enter" and self.units:
             unit = self.unit(self.units)

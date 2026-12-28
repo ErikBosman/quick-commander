@@ -70,6 +70,7 @@ def trash(path):
     """Move to the (KDE/GNOME) trash following the freedesktop specification.
 
     Returns (new place, info file, original path): exactly the form that undo.py needs to take it back.
+    The original path is the real one, so if a folder above the file is a link it differs from path.
     Raises OSError if it cannot be done; then the file is still in its old place.
     """
     # Without links in the folders above it, but the file itself may be a link: that is what goes. A link
@@ -159,7 +160,7 @@ def contents():
     """Everything in the trash as (date, size, file, info, original), newest first.
 
     What is not complete or not to be trusted is left out: files without info, info without a file, info
-    without a path.
+    without a path, and on other disks a path that leads outside that disk.
     """
     out = []
     for t, top in _all():
@@ -247,7 +248,7 @@ def show():
     title, idx = T("Trash"), 0
     while True:
         # In the background with a window: a slow or sleeping disk may take a while. The result is None
-        # if that was stopped or failed, and an empty list if there is nothing.
+        # if that failed (busy() has shown the error then), and an empty list if there is nothing.
         items = busy(title, lambda task: contents())
         if not items:
             return message(title, T("The trash is empty.")) if items == [] else None

@@ -81,18 +81,20 @@ class Entry:
     """One file or folder in a listing. isdir is also true for a link to a folder.
 
     name      name in its folder; in search results a path relative to the search folder
-    size      size in bytes; for a link on the local disk the size of what it points to
+    size      size in bytes; for a link on the local disk or in a tar the size of what it points to, over SSH
+              and as root that of the link itself
     mtime     time of the last change, in seconds since 1970; 0 if unknown
     mode      permissions and file type together, as in os.stat (st_mode)
-    isdir     a folder, or a link to one: something that can be entered
-    islink    a symbolic link
+    isdir     a folder, or a link to one: something that can be entered. In an archive a link is never a
+              folder, as it cannot be entered there
+    islink    a symbolic link; a link in a zip is not recognised and looks like a small file
     target    where a link points to, exactly as written in the link
     uid, gid  owner and group: numbers on the local disk, names in a tar and in a ShellFS
     broken    a link to nothing, or a file that cannot be read
     raw       what the file system itself needs to find the contents again: the original name in an archive,
               or (track, sector) on a C64 disk
-    dirsize   total size of a folder; None until it has been counted (see panel.py)
-    nlink     number of hard links: names that this same file has
+    dirsize   total size of a folder; None until it has been counted (see App.dirsize in app.py)
+    nlink     number of hard links: names that this same file has; only known on the local disk, else 1
     """
 
     # Fixed fields instead of a dictionary for each object: that saves memory in folders and archives
@@ -169,7 +171,8 @@ class FS:
 
       list(path)    list of Entry objects of a folder, without "." and ".."
       stat(path)    one Entry, or None if it does not exist
-      open(path)    file object to read bytes from; closing it is up to the caller
+      open(path)    file object to read bytes from; closing it is up to the caller. Only read(), close() and
+                    "with" are certain to work: a file in an archive cannot go back to an earlier position
       label(path)   how the place is shown to the user, for example "root:/etc"
     """
 
@@ -208,7 +211,7 @@ class FS:
         return posixpath.join(path, name)
 
     def readonly(self):
-        """Refuse a change. The methods below all come here unless a subclass replaces them."""
+        """Refuse a change. put, mkdir, remove_tree and rename all come here unless a subclass replaces them."""
         raise OSError(T("this archive type is read-only"))
 
     def put(self, path, src, size, mtime, mode):
@@ -234,7 +237,11 @@ class FS:
         self.readonly()
 
     def rename(self, a, b):
-        """Give a the new path b, within this same file system."""
+        """Give a the new path b, within this same file system.
+
+        What happens if b exists differs: Local replaces it, ShellFS leaves everything as it was. So the
+        caller must check that first.
+        """
         self.readonly()
 
     # ---- for comparing whole folders; status(text) shows progress and stops after Esc
@@ -465,8 +472,9 @@ class Results(Local):
 # ---------------------------------------------------------------- archives
 
 # What the libraries raise for a damaged archive. None of these is an OSError, so they have to be
-# converted, or they would end the program. Each compression has an error of its own; a Python that was
-# built without one of them has no such module.
+# converted, or they would end the program. zlib, lzma and zstd each have an error of their own; bz2 needs
+# nothing here, as it raises OSError itself. A Python without one of these has no such module: it can be
+# built without them, and zstd only exists from Python 3.14 on.
 DAMAGED = (zipfile.BadZipFile, tarfile.TarError, EOFError, ValueError, struct.error)
 for _module, _name in (("zlib", "error"), ("lzma", "LZMAError"), ("compression.zstd", "ZstdError")):
     try:
@@ -584,7 +592,11 @@ class Tree(FS):
         return self.dirs.get(d, {}).get(n)
 
     def open(self, path):
-        """File object with the contents of a file; FileNotFoundError for a folder or an unknown path."""
+        """File object with the contents of a file.
+
+        FileNotFoundError for a folder or an unknown path, OSError for damage. What the subclass gives is
+        wrapped in a Member, because damage can also show later, while reading.
+        """
         e = self.stat(path)
         if e is None or e.isdir:
             raise FileNotFoundError(path)
@@ -720,6 +732,8 @@ class ZipFS(Tree):
                         shutil.copyfileobj(src, f, 1 << 18)
                 except RuntimeError as x:
                     raise OSError(str(x))
+            # Now take out the old one. The first count items were there before, so of those the one with
+            # this name goes; what comes after them is the new one, which stays.
             if self.stat(path):
                 parts = self._parts(path)
                 self._rewrite(lambda n, i: n >= count or self._parts(i.filename) != parts)
@@ -813,7 +827,9 @@ class TarFS(Tree):
                     links.append((posixpath.dirname(m.name), e))
                 self.add(m.name, e)
         # A symbolic link is read as the file it points to, so it gets that size; that file can come
-        # later in the tar. One that leads to nothing in the tar is marked as broken.
+        # later in the tar, hence only now. One that leads to nothing in the tar is marked as broken. Only
+        # one step is followed: a link to another link gets the size that one has at this moment, which
+        # can still be 0. A link to a folder keeps size 0 and cannot be entered.
         for d, e in links:
             target = "/" + "/".join(self._parts(posixpath.normpath(posixpath.join(d, e.target))))
             to = self.stat(target)
@@ -848,7 +864,7 @@ class SevenFS(Tree):
 
     Read-only, through the program 7z. The options used in both commands:
 
-      -p    an empty password: without it 7z would ask for one, and wait
+      -p    an empty password: without it 7z would ask for one
       --    end of the options, so that a file name starting with "-" is not taken for one
 
     7z ends with 0 if all is well and 1 after a warning; only from 2 on has it really failed.
@@ -887,9 +903,8 @@ class SevenFS(Tree):
     def read(self, e):
         """Unpack one file to an anonymous temporary file and return that.
 
-        Not a pipe: this way an error is known before the caller has used any of the contents, and the
-        file can be read from any position. A TemporaryFile has no name, so it disappears by itself when
-        it is closed.
+        Not a pipe: this way an error is known before the caller has used any of the contents. A
+        TemporaryFile has no name, so it disappears by itself when it is closed.
         """
         # The folder above a new tmpdir() is the common temporary folder of this run.
         f = tempfile.TemporaryFile(dir=os.path.dirname(tmpdir()))
@@ -1057,7 +1072,8 @@ class CbmFS(Tree):
 class ShellFS(FS):
     """Files reached by running shell commands somewhere else: over SSH, or as root.
 
-    A subclass only says how to start such a command. Needs GNU find and coreutils there.
+    A subclass only says how to start such a command. Needs GNU find, xargs and coreutils there, and diff
+    for checking a copy that was made there (Job.verify_clone in ops.py).
 
     Nothing of QC has to be installed on the other side, and for root QC itself needs no rights. Most
     methods are a single command, as each command costs a round trip. Names always go through
@@ -1077,7 +1093,7 @@ class ShellFS(FS):
         raise NotImplementedError
 
     def tty(self, cmd):
-        """The same, but with the terminal: for commands the user types."""
+        """The same, but with the terminal: for commands the user types, and for a shell (see app.py)."""
         raise NotImplementedError
 
     def run(self, cmd, **kw):
@@ -1124,7 +1140,8 @@ class ShellFS(FS):
     def _parse(self, data):
         """Turn output in the format FMT into a list of Entry objects.
 
-        surrogateescape keeps bytes that are not UTF-8 in a form that goes back unchanged later on.
+        surrogateescape keeps bytes that are not UTF-8 in a form that goes back unchanged later on. The
+        mode only tells folders from the rest: a device, pipe or socket gets the type of a normal file.
         """
         f = data.decode("utf-8", "surrogateescape").split("\0")
         out = []
@@ -1165,9 +1182,13 @@ class ShellFS(FS):
 
         Asking folder by folder would take a round trip for each. status is called once at the start, so
         Esc cannot stop the command itself. Links are not followed.
+
+        One difference: if path itself does not exist or cannot be read, there is no error here but an
+        empty result, because find then ends with code 1 as well (see below).
         """
         status(path)
-        # find exits with 1 for a folder it may not read; those are in the list as "unreadable".
+        # find exits with 1 if anything went wrong on the way, for example a folder that was deleted in the
+        # meantime. That must not spoil the rest. Folders it may not read are in the list as "unreadable".
         # Two cases, tried in this order ( -o is "or"):
         #
         # - a folder that may not be read: print it as "unreadable" and do not enter it (-prune). In
@@ -1194,7 +1215,8 @@ class ShellFS(FS):
     def sums(self, path, names, status):
         """The other side does the calculating, so the files themselves never travel.
 
-        Same result as FS.sums. A file that cannot be read gives no line, and so is missing.
+        Same result as FS.sums. A file that cannot be read gives no line, and so is missing. status is
+        called after each file and not for each piece, so in a large file Esc only works at its end.
         """
         out = {}
         with tempfile.TemporaryFile() as todo:
@@ -1250,7 +1272,7 @@ class ShellFS(FS):
         So an error is known before anything is used, and the caller can read from any position. With
         "<" the shell opens the file, so a name starting with "-" is no problem for cat.
         """
-        # See SevenFS.read.
+        # The common temporary folder of this run, as in SevenFS.read.
         f = tempfile.TemporaryFile(dir=os.path.dirname(tmpdir()))
         r = subprocess.run(
             self.argv(f"cat < {shlex.quote(path)}"), stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.PIPE
@@ -1265,7 +1287,8 @@ class ShellFS(FS):
         """Send src to the other side and put it in place as path, in one command.
 
         The contents go through standard input to a temporary name, path + ".qc-part". Only if they
-        arrived completely are owner, mode and time set and is the file moved into place.
+        arrived completely are owner, mode and time set and is the file moved into place. mode is only
+        used for a new file.
         """
         t = shlex.quote(path + ".qc-part")
         # The permissions as octal digits, for chmod; 644 if they are unknown.
@@ -1273,8 +1296,9 @@ class ShellFS(FS):
         # A time of 0 means unknown: then it keeps the present time. ":" does nothing.
         touch = f"touch -d @{int(mtime)} {t}" if mtime else ":"
         # The length check stops an aborted copy from replacing the destination.
-        # A link stays a link: its target is written. An existing file keeps its owner, mode and
-        # SELinux label (chcon); a new one gets the label that belongs to its place (restorecon).
+        # A link stays a link: its target is written. An existing file keeps its owner and mode. For the
+        # SELinux label, chcon copies that of the existing file; restorecon then gives the file, new or
+        # not, the label that belongs to its place, where that is possible.
         # Line by line (d is the real destination, {t} the temporary file):
         #
         # - readlink -f follows links to the final place; it fails if the folder does not exist
@@ -1331,8 +1355,8 @@ class ShellFS(FS):
     def rename(self, a, b):
         """Rename or move on the other side.
 
-        -n never overwrites. Not every version of mv reports that as an error, so check first whether
-        the name is free.
+        -n never overwrites. Not every version of mv reports that as an error, so the caller must check
+        first whether the name is free; App.copy in app.py does.
         """
         self.run(f"mv -n {shlex.quote(a)} {shlex.quote(b)}")
 
@@ -1407,7 +1431,7 @@ class SshFS(ShellFS):
 class SudoFS(ShellFS):
     """This computer's own disk, seen as root.
 
-    QC itself never runs as root: only these single commands do, through sudo.
+    QC itself does not become root: only these single commands run as root, through sudo.
 
     local stays False, although the files are on this computer: with local=True the rest of QC would
     open them directly, as the normal user, and that is what does not work here.
@@ -1424,7 +1448,8 @@ class SudoFS(ShellFS):
         """Can sudo do its work without asking for a password? Asking also extends its patience.
 
         -v only checks and renews the permission, without running anything; -n fails instead of asking.
-        sudo forgets a password after some minutes, so app.py calls this regularly while root is in use.
+        sudo forgets a password after some minutes, so App.keep_root in app.py calls this at most once a
+        minute, before a key is handled, while a panel shows root.
         """
         return subprocess.run([self.SUDO, "-n", "-v"], stdin=subprocess.DEVNULL, capture_output=True).returncode == 0
 
@@ -1442,7 +1467,10 @@ class SudoFS(ShellFS):
         return [self.SUDO, "--", os.environ.get("SHELL") or "/bin/sh", "-c", cmd]
 
     def free(self, path):
-        """Same disk, and asking for the free space needs no root."""
+        """Same disk, and asking for the free space needs no root.
+
+        Only in a folder that the user may not enter is the answer None (unknown).
+        """
         return LOCAL.free(path)
 
 
@@ -1464,7 +1492,8 @@ CBM = {"d64", "d71", "d81"}
 def archive_kind(name):
     """The class that can open a file with this name, or None if it is not a known archive.
 
-    Decides by name only, so the file does not have to be opened or fetched for it.
+    Decides by name only, so the file does not have to be opened or fetched for it. What needs 7z only
+    counts as an archive if that program is installed.
     """
     # The extension is what follows the last dot. In "x.tar.gz" that is only "gz", and a single
     # compressed file has that too, so the double extensions are checked in full.

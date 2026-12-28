@@ -18,7 +18,9 @@ class Visits:
         """data: the contents of an earlier `d`, as read from state.json, or None.
 
         Everything is converted, because the file may have been edited by hand. A wrong type
-        raises an exception here, at the start, instead of somewhere later in the program.
+        raises an exception here, at the start, instead of somewhere later in the program; app.py
+        catches that and begins with an empty list. (Except for a KeyError, which comes
+        when an entry is a dictionary itself.)
         """
         self.d = {}  # path -> [number of visits, time of the last one]
         for p, v in (data or {}).items():
