@@ -1,4 +1,10 @@
-"""python3 -m unittest discover -s tests"""
+"""Tests of QuickCommander. Run them with: python3 -m unittest discover -s tests
+
+They need no screen: jobs, file systems, editor and panels are used directly, without
+drawing. Nothing outside a temporary folder is changed. Where a real test would need root,
+another computer or a USB stick, a stand-in takes its place: a small script instead of ssh
+or sudo, or the output of lsblk as text.
+"""
 
 import errno
 import itertools
@@ -16,6 +22,7 @@ import unittest
 import zipfile
 from unittest import mock
 
+# Test the code next to this folder, not a version that is installed.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from qclib import ops, term, tools, trashbin, undo, vfs, viewer, widgets  # noqa: E402
 from qclib.editor import Editor, write_file  # noqa: E402
@@ -24,16 +31,25 @@ from qclib.vfs import LOCAL  # noqa: E402
 
 
 class Base(unittest.TestCase):
+    """Shared by most tests: a temporary folder, and short names for working in it."""
+
     def setUp(self):
+        """Make a folder for this test, removed afterwards even if the test fails.
+
+        XDG_DATA_HOME puts the trash inside it, so that a test never touches the real trash. The
+        folder is a real path: otherwise a link such as /tmp would make comparing paths fail.
+        """
         self.t = os.path.realpath(tempfile.mkdtemp(prefix="qc-t-"))
         self.addCleanup(shutil.rmtree, self.t, True)
         os.environ["XDG_DATA_HOME"] = self.p("data")
         undo.STACK.clear()
 
     def p(self, *a):
+        """Full path of something in the temporary folder."""
         return os.path.join(self.t, *a)
 
     def w(self, name, data="x", mt=None):
+        """Write a file (and the folders above it), with a chosen modification time if given. Returns its path."""
         p = self.p(name)
         os.makedirs(os.path.dirname(p), exist_ok=True)
         with open(p, "wb") as f:
@@ -43,10 +59,18 @@ class Base(unittest.TestCase):
         return p
 
     def r(self, *name):
+        """Contents of a file in the temporary folder, as bytes."""
         with open(self.p(*name), "rb") as f:
             return f.read()
 
     def job(self, *a, answers=(), **k):
+        """Run a job to its end, and give the answers to its questions one by one.
+
+        answers: what the user would choose, in order; when they run out, the job is aborted, so a
+        test never hangs. The questions that were asked are in self.asked afterwards. Two things
+        hold for every job, so they are checked here: no unexpected error, and no temporary
+        files (.qc-…) left behind.
+        """
         j = ops.Job(*a, **k)
         j.start()
         ans, asked = list(answers), []
@@ -63,14 +87,19 @@ class Base(unittest.TestCase):
         return j
 
     def undo(self, **k):
-        """Ctrl+Z; how many files went back."""
+        """Press Ctrl+Z; returns how many files went back. What failed is on the stack again and doesn't count."""
         batch = undo.STACK.pop()
         self.job("undo", LOCAL, [], LOCAL, pairs=batch, **k)
         return len(batch) - (len(undo.STACK[-1]) if undo.STACK else 0)
 
 
 class Copy(Base):
+    """Copying, moving, deleting, undoing, the trash, and what is built on them."""
+
     def test_tree(self):
+        """A folder with a large file, a subfolder and a link: contents, mode, time and link stay the
+        same, and the counters add up.
+        """
         big = os.urandom(9 << 20)
         self.w("a/x", big, 1e9)
         self.w("a/s/y", "y")
@@ -86,8 +115,10 @@ class Copy(Base):
         self.assertEqual((j.fdone, j.done), (j.files, j.total))
 
     def test_conflicts(self):
+        """Every answer to "File already exists", one after the other on the same two files."""
         self.w("a/f", "new", 2e9)
         self.w("b/f", "old", 1e9)
+        # Copy or move a/f over b/f with these answers.
         go = lambda *ans, kind="copy": self.job(kind, LOCAL, [self.p("a/f")], LOCAL, self.p("b"), answers=ans)
         go("skip")
         self.assertEqual(self.r("b/f"), b"old")
@@ -108,6 +139,11 @@ class Copy(Base):
         self.assertFalse(os.path.exists(self.p("a/f")))
 
     def test_self_and_into_self(self):
+        """Copying a file onto itself, or a folder into itself, must give an error and lose nothing.
+
+        This is the classic way for a file manager to destroy data: opening the target for writing
+        empties the source. A link that points to the source is the hidden version of it.
+        """
         self.w("a/s/f", "1")
         for kind in ("copy", "move"):
             self.job(kind, LOCAL, [self.p("a/s/f")], LOCAL, self.p("a/s"), answers=["skip"])
@@ -121,6 +157,9 @@ class Copy(Base):
         self.assertEqual(self.r("a/s/f"), b"1")
 
     def test_move_merge_partial(self):
+        """Moving into an existing folder merges; what is skipped stays at the source, so the source
+        folder stays too.
+        """
         self.w("a/d/1", "n1")
         self.w("a/d/2", "n2")
         self.w("b/d/1", "o1")
@@ -129,6 +168,7 @@ class Copy(Base):
         self.assertFalse(os.path.exists(self.p("a/d/2")))
 
     def test_rename(self):
+        """Renaming, also when only a capital changes."""
         self.w("f", "1")
         self.job("move", LOCAL, [self.p("f")], LOCAL, self.p("g"), into=False)
         self.assertEqual(self.r("g"), b"1")
@@ -136,6 +176,9 @@ class Copy(Base):
         self.assertEqual(self.r("G"), b"1")
 
     def test_errors(self):
+        """A named pipe would block for ever and an unreadable file fails: both are asked about. /proc
+        files say size 0 but have contents.
+        """
         os.mkfifo(self.p("ff"))
         os.mkdir(self.p("b"))
         self.w("locked/f")
@@ -146,14 +189,17 @@ class Copy(Base):
         self.assertIn(b"Linux", self.r("b/version"))
 
     def test_delete_keeps_link_target(self):
+        """Deleting a folder removes the links in it, never what they point to."""
         self.w("real/f", "1")
         os.mkdir(self.p("gone"))
+        # A link inside the folder that will be deleted, to a folder that must stay.
         os.symlink(self.p("real"), self.p("gone/l"))
         self.job("delete", LOCAL, [self.p("gone")])
         self.assertFalse(os.path.exists(self.p("gone")))
         self.assertEqual(self.r("real/f"), b"1")
 
     def test_trash_undo(self):
+        """Two files with the same name in the trash, with a space and an accent; the info file follows the standard."""
         self.w("a é/f", "1")
         self.w("b/a é", "2")
         self.job("trash", LOCAL, [self.p("a é"), self.p("b/a é")])
@@ -165,6 +211,7 @@ class Copy(Base):
         self.assertEqual(os.listdir(self.p("data/Trash/info")), [])
 
     def test_undo_move(self):
+        """Taking back a move: on one disk, from another disk, and when the old place is taken again."""
         self.w("a/f", "1")
         self.w("a/map/g", "2")
         self.w("b/x", "x")
@@ -184,7 +231,7 @@ class Copy(Base):
         self.assertEqual((self.r("a/f"), self.r("b/f"), len(undo.STACK)), (b"new", b"1", 1))
 
     def test_undo_swap(self):
-        """After a multi-rename that swaps two names."""
+        """After a multi-rename that swaps two names: neither can go back directly, as the other is in the way."""
         self.w("a", "was b")
         self.w("b", "was a")
         undo.add([(self.p("b"), None, self.p("a")), (self.p("a"), None, self.p("b"))])
@@ -192,8 +239,10 @@ class Copy(Base):
         self.assertEqual((self.r("a"), self.r("b"), os.listdir(self.t).__len__()), (b"was a", b"was b", 2))
 
     def test_queue(self):
+        """A second copy waits for the first; moving to the trash does not."""
         self.w("a", "1")
         slow = ops.Job("copy", LOCAL, [self.p("a")], LOCAL, self.p("b"), into=False)
+        # Paused before it starts, so the first job is certainly still busy when the second begins.
         slow.paused = True
         second = ops.Job("copy", LOCAL, [self.p("a")], LOCAL, self.p("c"), into=False)
         other = ops.Job("trash", LOCAL, [self.p("a")])
@@ -207,7 +256,12 @@ class Copy(Base):
         self.assertEqual((self.r("b"), self.r("c")), (b"1", b"1"))
 
     def test_compare_trees(self):
-        """Also through a shell, as over SSH."""
+        """Comparing whole folders by contents, on this computer and through a shell, as over SSH.
+
+        The file names are awkward on purpose: a backslash and a line break, a space, and one that
+        looks like an option. sha256sum and find print such names in a special way.
+        """
+        # Stand-in for sudo: drop "-n --" and run the rest as ourselves.
         fake = self.w("sudo", '#!/bin/sh\nshift 2\nexec "$@"\n')
         os.chmod(fake, 0o755)
         for side in "ab":
@@ -217,6 +271,7 @@ class Copy(Base):
             os.symlink("same", self.p(side, "link"))
         self.w("a/sub/l")
         self.w("b/r r")
+        # "same" and the odd name are equal; the links are not compared by contents.
         want = [("different", "-n"), ("right", "r r"), ("left", "sub/l")]
         with mock.patch.object(vfs.SudoFS, "SUDO", fake):
             for fs in (LOCAL, vfs.SudoFS()):
@@ -225,6 +280,7 @@ class Copy(Base):
                 self.assertEqual((sorted(diff), n, size), (sorted(want), 2, 2))
 
     def test_drives(self):
+        """Which disks may be removed: a USB stick, but not one that the system itself runs from."""
         from qclib import drives
 
         stick = '{"path":"/dev/sdb","type":"disk","fstype":null,"hotplug":true,"tran":"usb","children":[%s]}'
@@ -234,6 +290,7 @@ class Copy(Base):
             self.assertEqual((d[0]["removable"], len(d[0]["parts"])), (want, 1))
 
     def test_git_screen(self):
+        """The Git screen on a real repository: new, chosen, taken out again before the first commit, and renamed."""
         from qclib import gitview
 
         g = lambda *a: subprocess.run(
@@ -257,12 +314,14 @@ class Copy(Base):
         self.assertEqual({gitview.label(r) for r in gitview.changes(self.t)}, {"  -  new", "  +  old"})
 
     def test_services(self):
+        """The list of systemctl: failed services get rank 0, so they come first."""
         from qclib import monitor
 
         text = '[{"unit":"a.service","active":"failed","sub":"failed"},{"unit":"b.service","active":"active","sub":"running"}]'
         self.assertEqual([u[:3] for u in monitor.parse_units(text, False)], [(0, "a", "failed"), (2, "b", "running")])
 
     def test_trash_contents(self):
+        """The trash screen: list, restore to another place, delete one item, and Ctrl+Z for what is left."""
         for n in ("a é", "map/x", "stay"):
             self.w(n, n)
         self.job("trash", LOCAL, [self.p("a é"), self.p("map"), self.p("stay")])
@@ -280,7 +339,9 @@ class Copy(Base):
         self.assertEqual(self.r("stay"), b"stay")
 
     def test_trash_foreign_disk(self):
-        """A path that leads out of its own disk is ignored."""
+        """A path that leads out of its own disk is ignored: a stick from someone else could try to
+        overwrite our files.
+        """
         t = self.p("disk/.Trash-1")
         self.w("disk/.Trash-1/files/ok")
         self.w("disk/.Trash-1/files/bad")
@@ -290,6 +351,7 @@ class Copy(Base):
             self.assertEqual([(i[0], i[4]) for i in trashbin.contents()], [("2026-01-02 03:04", self.p("disk/sub/ok"))])
 
     def test_verify(self):
+        """Checking after a copy counts the files, and a damaged copy is reported and does not replace the old file."""
         self.w("a/x", os.urandom(3 << 20))
         self.w("a/e", "")
         os.symlink("x", self.p("a/l"))
@@ -304,6 +366,7 @@ class Copy(Base):
         self.assertEqual((j.checked, j.skipped, self.r("c/x")), (0, 1, b"old"))
 
     def test_verify_archive(self):
+        """The same check for copying into and out of a zip file."""
         self.w("a/x", "new")
         with zipfile.ZipFile(self.p("z.zip"), "w") as z:
             z.writestr("x", "old")
@@ -317,6 +380,7 @@ class Copy(Base):
         self.assertEqual((j.checked, j.skipped), (0, 1))
 
     def test_sync_job(self):
+        """Synchronizing: one new file, one overwritten, one deleted. Only the deleted one can be undone."""
         self.w("a/d/n", "1")
         self.w("a/f", "new")
         self.w("b/f", "old")
@@ -334,7 +398,10 @@ class Copy(Base):
 
 
 class Archives(Base):
+    """Archives, disk images and other computers as folders."""
+
     def zip(self):
+        """Make and open a zip file, with one name that tries to escape from the folder (../../evil)."""
         with zipfile.ZipFile(self.p("z.zip"), "w") as z:
             z.writestr("d/a.txt", "a")
             z.writestr("../../evil", "k")
@@ -342,6 +409,9 @@ class Archives(Base):
         return vfs.open_archive(LOCAL, self.p("z.zip"), (LOCAL, self.t, "z.zip"))
 
     def test_zip(self):
+        """Copy out, move in, overwrite and delete. The bad name lands inside the destination, and
+        stays unchanged in the zip.
+        """
         z = self.zip()
         self.assertEqual({e.name for e in z.list("/")}, {"d", "evil", "top"})
         os.mkdir(self.p("out"))
@@ -359,6 +429,7 @@ class Archives(Base):
             self.assertEqual(sorted(q.namelist()), ["../../evil", "n/", "n/x", "top"])
 
     def test_zip_abort_keeps_all(self):
+        """After aborting, the zip file is byte for byte the same and the source is still there."""
         z = self.zip()
         before = self.r("z.zip")
         self.w("n1")
@@ -368,6 +439,7 @@ class Archives(Base):
         self.assertTrue(os.path.exists(self.p("n1")))
 
     def test_tar_and_7z(self):
+        """Read tar and, if 7z is installed, 7z files."""
         self.w("s/d/f", "content")
         with tarfile.open(self.p("t.tgz"), "w:gz") as t:
             t.add(self.p("s"), "s")
@@ -382,12 +454,19 @@ class Archives(Base):
             self.assertEqual(self.r("out-" + n, "d/f"), b"content")
 
     def test_broken(self):
+        """Damaged archives give a normal error, not a crash."""
         for n in ("x.zip", "x.tar", "x.d64", "x.7z"):
             self.w(n, "garbage")
             with self.assertRaises(OSError):
                 vfs.open_archive(LOCAL, self.p(n), None)
 
     def test_d64(self):
+        """Build a small Commodore 1541 disk image by hand and read it.
+
+        off() calculates where a sector is: outer tracks hold more sectors than inner ones, 21,
+        19, 18 and 17. The directory is on track 18. The file has two sectors; the first two bytes
+        of each point to the next one, and in the last sector they tell how many bytes are used.
+        """
         img = bytearray(174848)
         off = lambda t, s: (
             (sum(21 if i < 18 else 19 if i < 25 else 18 if i < 31 else 17 for i in range(1, t)) + s) * 256
@@ -402,6 +481,13 @@ class Archives(Base):
         self.assertEqual(fs.open("/hello.prg").read(), b"A" * 254 + b"BCD")
 
     def test_ssh(self):
+        # Stand-in for ssh: skip the options up to --, and the host, and run the command here.
+        """Everything over SSH, with a script in place of ssh that runs the command here.
+
+        The names have a quote, a space and a dollar sign, which would go wrong if a name reached
+        the shell without quoting. A host name that looks like an option is refused, because
+        ssh -oProxyCommand=… would run a program.
+        """
         fake = self.w("ssh", '#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done\nshift 2\nexec sh -c "$1"\n')
         os.chmod(fake, 0o755)
         old, vfs.SshFS.SSH = vfs.SshFS.SSH, fake
@@ -432,8 +518,13 @@ class Archives(Base):
 
 
 class Rest(Base):
+    """Keyboard, texts, editor, viewer, renaming and panels."""
+
     def test_keys(self):
+        """Bytes from the terminal to names of keys, from several kinds of terminals; also pasting and the mouse."""
+
         def keys(b):
+            """All keys in these bytes. next(True) means that nothing more is coming, so a single Esc is Esc."""
             p = term.KeyParser()
             p.feed(b)
             out = []
@@ -470,12 +561,14 @@ class Rest(Base):
         self.assertEqual((m.kind, m.x, m.y), ("down", 4, 2))
 
     def test_text(self):
+        """Wide characters take two columns; escape codes in file names are made harmless; 9 sorts before 10."""
         self.assertEqual(term.fit("日本語", 5), "日本…")
         self.assertEqual(term.swidth(term.fit("日本語", 4)), 4)
         self.assertNotIn("\x1b", term.clean("a\x1b[31m\udcff"))
         self.assertEqual(sorted(["b10", "b9", "a"], key=natural), ["a", "b9", "b10"])
 
     def test_editor(self):
+        """Typing, undo and redo; saving keeps the line endings, invalid bytes, the mode, and a link as a link."""
         p = self.w("f", b"one\r\ntwee \xff\r\n")
         os.chmod(p, 0o640)
         e = Editor(p)
@@ -505,6 +598,9 @@ class Rest(Base):
         self.assertTrue(os.path.islink(self.p("l")))
 
     def test_viewer(self):
+        """Scrolling up gives exactly the same lines as scrolling down; BASIC listings; colouring never
+        changes the text.
+        """
         text = "".join(f"line {i} {'x' * (i % 200)}\n" for i in range(2000))
         v = viewer.Viewer("t", data=text.encode())
         v.rect = (0, 0, 20, 80)
@@ -521,6 +617,7 @@ class Rest(Base):
                 self.assertEqual("".join(t for t, _ in viewer.highlight(s, l)), s)
 
     def test_rename_mask(self):
+        """The codes of the rename mask: counter with zeros, part of the name, lower case, regular expression."""
         v = {"mask": "[N]", "find": "", "repl": "", "start": "1", "mode": 0, "re": False, "case": False}
         f = lambda n, **k: tools.new_names(n, {**v, **k})
         self.assertEqual(f(["a.b.txt", "c"], mask="[N]-[C].[E]", start="08"), ["a.b-08.txt", "c-09"])
@@ -528,6 +625,7 @@ class Rest(Base):
         self.assertEqual(f(["x_1.t"], mask="[N].[E]", find=r"(\w)_(\d)", repl=r"\2\1", re=True), ["1x.t"])
 
     def test_panel(self):
+        """Hidden files, going up puts the cursor on the old folder, and a folder that disappears or doesn't exist."""
         self.w("d/f1", "123")
         self.w("d/.h")
         os.mkdir(self.p("d/m"))
@@ -548,7 +646,10 @@ class Rest(Base):
 
 
 class Extras(Base):
+    """Git marks, visited folders, automatic start, root mode and the system screens."""
+
     def test_git_marks(self):
+        """From the output of git status to one mark for each name; a folder gets the mark of what is in it."""
         from qclib import git
 
         out = " M src/a.py\0?? src/new/\0R  src/to\0src/from\0UU both\0!! src/build/\0 M src/sub/x\0A  src/sub/y\0"
@@ -557,6 +658,11 @@ class Extras(Base):
         self.assertEqual(git.parse("?? src/\0", "src/deep/"), {None: "+"})
 
     def test_git_does_not_run_repo_programs(self):
+        """Only looking at a repository must never run a program from it.
+
+        Git settings can name programs. In a folder from someone else those could do anything, as
+        soon as QC asks git for the state of the files.
+        """
         import subprocess
         from qclib import git
 
@@ -565,6 +671,7 @@ class Extras(Base):
         self.w("f", "x")
         git._read(self.t)
         self.assertEqual(git.marks(self.t), {"f": "+"})
+        # A program that leaves a trace if it ever runs, first as file system monitor, then as filter.
         bad = self.w("bad.sh", f"#!/bin/sh\ntouch {self.t}/ran\n")
         os.chmod(bad, 0o755)
         run("config", "core.fsmonitor", bad)
@@ -575,6 +682,7 @@ class Extras(Base):
         self.assertIsNone(git.marks(self.t))
 
     def test_visits(self):
+        """Ranking of visited folders, and finding one with a few letters."""
         from qclib.visits import Visits
 
         v = Visits({"/a/project": [9, 0], "/a/project/docs": [1, 0]})
@@ -585,6 +693,7 @@ class Extras(Base):
         self.assertIsNone(v.find(["nothing"]))
 
     def test_autostart(self):
+        """Switching on twice gives one block, and switching off restores the file, for several beginnings."""
         from unittest import mock
         from qclib import autostart
 
@@ -628,6 +737,7 @@ class Extras(Base):
             vfs.SudoFS.SUDO = old
 
     def test_monitor(self):
+        """Addresses from /proc/net, this program in the list of programs, and speeds: 100 more in 2 seconds is 50."""
         from qclib import monitor
 
         self.assertEqual(monitor.endpoint("0100007F:0050"), "127.0.0.1:80")
@@ -643,13 +753,21 @@ class Extras(Base):
 
 
 def rgb(n):
-    """A colour number of the terminal as linear light, 0 to 1."""
+    """A colour number of the terminal as linear light, 0 to 1.
+
+    Numbers 232-255 are greys, 16-231 a cube of 6 x 6 x 6 colours. The last line undoes the
+    curve with which screens store brightness (sRGB), as the calculations need real light.
+    """
     c = [8 + 10 * (n - 232)] * 3 if n > 231 else [(0, 95, 135, 175, 215, 255)[(n - 16) // d % 6] for d in (36, 6, 1)]
     return [(v / 255 / 12.92) if v < 11 else ((v / 255 + 0.055) / 1.055) ** 2.4 for v in c]
 
 
 class Themes(unittest.TestCase):
+    """Can everyone read the colours? Calculated, so that a small change to a theme can't spoil it unseen."""
+
     # What people see: Machado, Oliveira and Fernandes (2009), full strength.
+    # For each kind one 3 x 3 matrix, for linear red, green and blue. protan: no red cells, deutan: no
+    # green, tritan: no blue.
     SIGHT = {
         "protan": ((0.152286, 1.052583, -0.204868), (0.114503, 0.786281, 0.099216), (-0.003882, -0.048116, 1.051998)),
         "deutan": ((0.367322, 0.860646, -0.227968), (0.280085, 0.672501, 0.047413), (-0.011820, 0.042940, 0.968881)),
@@ -658,6 +776,7 @@ class Themes(unittest.TestCase):
 
     @staticmethod
     def light(name):
+        """Relative brightness of a colour, 0 to 1. Green counts the most, as the eye is most sensitive to it."""
         return sum(a * b for a, b in zip((0.2126, 0.7152, 0.0722), rgb(term.COL[name][0])))
 
     def test_readable(self):
@@ -671,8 +790,12 @@ class Themes(unittest.TestCase):
                     self.assertGreaterEqual((hi + 0.05) / (lo + 0.05), 7 if name == "contrast" else 4.5, (name, k))
 
     def seen(self, name, kind):
-        """CIELAB coordinates of a colour as someone with this kind of sight sees it."""
+        """CIELAB coordinates of a colour as someone with this kind of sight sees it.
+
+        In CIELAB the distance between two points is about how different the colours look.
+        """
         c = [min(1, max(0, sum(a * b for a, b in zip(row, rgb(term.COL[name][0]))))) for row in self.SIGHT[kind]]
+        # From linear RGB to XYZ, already divided by the white point, and from there to CIELAB.
         m = ((0.4339, 0.3762, 0.1899), (0.2126, 0.7152, 0.0722), (0.0177, 0.1095, 0.8729))
         x, y, z = (
             v ** (1 / 3) if v > 0.008856 else 7.787 * v + 16 / 116
@@ -681,9 +804,11 @@ class Themes(unittest.TestCase):
         return 116 * y - 16, 500 * (x - y), 200 * (y - z)
 
     def test_colour_blind(self):
-        """Colours with a different meaning stay clearly different."""
+        """Colours with a different meaning stay clearly different, for the kinds of sight each theme is made for."""
         for theme, kinds in (("cb-rg", ("protan", "deutan")), ("cb-by", ("tritan",))):
             t = term.THEMES[theme][1]
+            # Styles that appear together: the bars, files in a panel, and lines in a comparison. A distance
+            # of 20 is easy to see; from about 2 a difference can just be noticed.
             for group in (("low", "mid", "high"), ("sel", "exec", "bad", "dim"), ("add", "del", "text")):
                 for a, b in itertools.combinations(group, 2):
                     for kind in kinds:
@@ -691,36 +816,65 @@ class Themes(unittest.TestCase):
                         self.assertGreater(d, 20, (theme, kind, a, b))
 
 
-def key_tables():
-    """The help texts as Markdown, for docs/manual.md."""
-    from qclib import help
+def key_tables(lang="en", main="Main screen"):
+    """The help texts as Markdown, for the manual in this language. main: heading of the first table.
 
-    out = ""
+    After changing help.py, paste the new result between the two marks in the manual.
+    A * would start bold text, so it gets a backslash; chr(92) is that backslash.
+    """
+    from qclib import help, i18n
+
+    i18n.use(lang)
+    T, out = i18n.T, ""
     for title, rows in (help.MAIN, help.VIEWER, help.EDITOR):
-        out += f"\n### {'Main screen' if title == 'QUICKCOMMANDER' else title.capitalize()}\n"
+        out += f"\n### {main if title == 'QUICKCOMMANDER' else T(title).capitalize()}\n"
         for r in rows:
             if isinstance(r, str):
-                out += f"\n| {r} | |\n|---|---|\n"
+                out += f"\n| {T(r)} | |\n|---|---|\n"
             elif r[0]:
-                out += f"| {r[0].replace('*', chr(92) + '*')} | {r[1]} |\n"
+                out += f"| {r[0].replace('*', chr(92) + '*')} | {T(r[1])} |\n"
+    i18n.use("en")
     return out + "\n"
 
 
 class Docs(unittest.TestCase):
+    """The documentation in the repository."""
+
     ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    PAGES = ("README.md", "docs/install.md", "docs/manual.md")
+    # The manual in each language with a complete list of keys, and the heading of its first table.
+    MANUALS = {
+        "en": ("docs", "Main screen"),
+        "fr": ("docs/fr", "Écran principal"),
+        "de": ("docs/de", "Hauptbildschirm"),
+    }
+    FOLDERS = ("docs", "docs/fr", "docs/de", "docs/tlh")
+    PAGES = ("README.md", *(f"{d}/{page}.md" for d in FOLDERS for page in ("install", "manual")))
 
     def text(self, page):
+        """Contents of a page."""
         with open(os.path.join(self.ROOT, page), encoding="utf-8") as f:
             return f.read()
 
     def test_keys(self):
-        self.assertIn(key_tables(), self.text("docs/manual.md"))
+        """The manuals show the same keys as F1, in their own language."""
+        for lang, (folder, main) in self.MANUALS.items():
+            self.assertIn(key_tables(lang, main), self.text(folder + "/manual.md"), lang)
+
+    def test_commands(self):
+        """A translated installation page has exactly the same commands as the English one."""
+        blocks = lambda page: re.findall(r"```(?:sh|nix)\n(.*?)```", self.text(page), re.S)
+        english = blocks("docs/install.md")
+        for folder in self.FOLDERS[1:]:
+            self.assertEqual(blocks(folder + "/install.md"), english, folder)
 
     def test_links(self):
-        """Every link and picture inside the documentation leads somewhere."""
+        """Every link and picture inside the documentation leads somewhere, also to the right heading."""
 
         def anchors(text):
+            """The names that GitHub gives to headings: lower case, no punctuation, - for a space.
+
+            Code blocks are removed first, because # starts a comment there and not a heading.
+            """
             heads = re.findall(r"^#+ (.+)$", re.sub(r"```.*?```", "", text, flags=re.S), re.M)
             return {re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-") for h in heads}
 
@@ -740,6 +894,12 @@ class Translations(unittest.TestCase):
 
     @staticmethod
     def keys():
+        """All texts that need a translation, found by reading the source code.
+
+        Most are the argument of T("…"). The code is parsed, not searched, so that texts over several
+        lines are found too. The labels of function keys are in calls of fkeys(). Texts that are
+        kept in tables are translated later through a variable, so those tables are added by hand.
+        """
         import ast
         import glob
         from qclib import help as h
@@ -768,11 +928,17 @@ class Translations(unittest.TestCase):
         return out - {"QUICKCOMMANDER", "Commodore 64"}
 
     def test_complete(self):
+        """Each language has exactly these texts, none missing and none left over.
+
+        Also checked: the same {0} marks, or format() would fail; the same spaces at both ends, as
+        texts are joined together; and labels that fit on a function key.
+        """
         import importlib
         from qclib import i18n
 
         keys = self.keys()
         self.assertGreater(len(keys), 350)
+        # The placeholders in a text; their order may differ in another language.
         marks = lambda s: sorted(re.findall(r"\{\d\}", s))
         for code in i18n.LANGUAGES:
             if code == "en":

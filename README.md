@@ -7,6 +7,10 @@ sticks, and live system screens. In 18 languages, with only Python as a requirem
 **[Install](docs/install.md)** · **[Manual](docs/manual.md)** ·
 [All keys](docs/manual.md#all-keys) · [Report a problem](https://github.com/ErikBosman/quick-commander/issues)
 
+Français : [installation](docs/fr/install.md), [manuel](docs/fr/manual.md) ·
+Deutsch: [Installation](docs/de/install.md), [Handbuch](docs/de/manual.md) ·
+tlhIngan Hol: [jom](docs/tlh/install.md), [paq](docs/tlh/manual.md)
+
 ![Panels](docs/panels.png)
 
 > **Made with AI, open to all.** The code, texts and translations were written by
