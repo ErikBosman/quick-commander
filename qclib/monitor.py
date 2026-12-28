@@ -287,7 +287,7 @@ class System(Screen):
     """Processor, memory, disks and programs."""
 
     title = "System information"
-    keys = "Tab network   C processor   M memory   N name   P pid   Del stop program   Esc close"
+    keys = "Tab network   C processor   M memory   N name   P pid   Del stop program   F10 close"
 
     def __init__(self):
         super().__init__()
@@ -431,7 +431,7 @@ class Network(Screen):
     """Connections of this computer: speed, addresses and who uses them."""
 
     title = "Network overview"
-    keys = "Tab system   ←/→ connection   ↑/↓ scroll   Esc close"
+    keys = "Tab system   ←/→ connection   ↑/↓ scroll   F10 close"
 
     def __init__(self):
         super().__init__()
