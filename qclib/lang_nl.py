@@ -532,7 +532,7 @@ TEXT = {
     "Type": "Soort",
     "Unpack a tar archive": "Een tar-archief uitpakken",
     "Update all software": "Alle software bijwerken",
-    "Uptime {0}d {1}": "Aan sinds {0}d {1}",
+    "Uptime {0}d {1}": "Aan: {0}d {1}",
     "User": "Gebruiker",
     "You are not allowed to do this here. Continue as root (sudo)?": "Dit mag je hier niet. Doorgaan als root (sudo)?",
     "cable": "kabel",
