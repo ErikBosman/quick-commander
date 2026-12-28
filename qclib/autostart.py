@@ -3,6 +3,9 @@
 It is a small marked block at the end of ~/.bashrc or ~/.zshrc. The block itself is
 the setting: nothing else has to be kept in step with it, and deleting it by hand is
 just as good as switching the option off.
+
+What the block does: start QC, let it write its last folder to a temporary file
+(--cwd-file), and go to that folder, so that after F10 you have a normal shell there.
 """
 
 import os
@@ -11,8 +14,13 @@ import re
 from .editor import write_file
 from .i18n import T
 
+# The marks around the block. They have to stay the same for ever, or old blocks are not found.
 BEGIN, END = "# >>> QuickCommander autostart >>>", "# <<< QuickCommander autostart <<<"
 # Not over SSH, not for `bash -c`, and not in a shell that QC itself has started.
+# In detail: $- contains i in an interactive shell; -t 0 and -t 1 check that keyboard and screen are
+# a terminal; QC_RUNNING is set by QC for the programs it starts; SSH_CONNECTION by sshd; the two
+# EXECUTION_STRINGs hold the command of `bash -c` and `zsh -c`. `command` skips the shell function
+# from --shell-init, which would do the work twice. [[ ]] is fine, as only bash and zsh read this.
 BLOCK = f"""{BEGIN}
 if [[ $- == *i* && -t 0 && -t 1 && -z "$QC_RUNNING$SSH_CONNECTION$BASH_EXECUTION_STRING$ZSH_EXECUTION_STRING" ]] &&
    command -v qc >/dev/null; then
@@ -21,6 +29,8 @@ if [[ $- == *i* && -t 0 && -t 1 && -z "$QC_RUNNING$SSH_CONNECTION$BASH_EXECUTION
 fi
 {END}
 """
+# The block with its marks and one line break on each side. re.S lets the dot match line breaks;
+# *? stops at the first end mark.
 _PATTERN = re.compile(rf"\n?{re.escape(BEGIN)}\n.*?{re.escape(END)}\n?", re.S)
 
 
@@ -31,6 +41,11 @@ def rcfile():
 
 
 def _read():
+    """The contents of the start-up file, or an empty text if there is none yet.
+
+    surrogateescape keeps bytes that are not valid UTF-8, so that writing the text back does not
+    change them. Other errors, such as no permission, go to the caller.
+    """
     try:
         with open(rcfile(), encoding="utf-8", errors="surrogateescape") as f:
             return f.read()
@@ -39,6 +54,7 @@ def _read():
 
 
 def enabled():
+    """Is the block there? A file that can't be read counts as no, so that the settings still open."""
     try:
         return bool(rcfile() and _PATTERN.search(_read()))
     except OSError:
@@ -46,6 +62,13 @@ def enabled():
 
 
 def enable(on):
+    """Add or remove the block.
+
+    Raises OSError for an unknown shell or when the file can't be written. The old block is
+    always removed first, so there is never more than one, and an older version of the block
+    is replaced. write_file() writes to a temporary file first: a half-written start-up file
+    could leave the user without a working shell.
+    """
     if on == enabled():
         return
     if not rcfile():

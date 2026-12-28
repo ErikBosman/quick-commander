@@ -1,13 +1,26 @@
 """Translations.
 
-The code contains the English texts; lang_xx.py maps them to another language. T(text)
-looks one up when it is shown, never at import, so switching language works at once. A
-missing translation simply shows the English text. The tests check that every language
-is complete and uses the same {0} placeholders.
+The code contains the English texts themselves, not codes such as MSG_COPY: that keeps
+the code readable, and there is always something to show. Every other language is a file
+lang_xx.py with one dictionary, TEXT, that maps the English text to the translation.
+
+T(text) looks a text up at the moment it is shown, never at import. That is why switching
+language works at once, without a restart. A missing translation simply shows the English
+text. For the same reason, tables that are made at import (menus of modes, themes, help)
+hold the English texts, and the code that shows them calls T().
+
+Texts with values in them use numbered marks, "Copy {0} items to:", which are filled in
+after translating: T("Copy {0} items to:").format(n). Numbers let a translation put the
+values in another order. An f-string would not work: it is filled in before T() sees it.
+
+The tests check that every language is complete, has no left-over texts, and uses the
+same marks.
 """
 
 import importlib
 
+# Code -> name in the language itself, so that people recognise their own language in the list
+# even when the present one means nothing to them. The order is the order of the menu.
 LANGUAGES = {
     "en": "English",
     "nl": "Nederlands",
@@ -30,34 +43,52 @@ LANGUAGES = {
 }
 # How each language writes numbers and dates; the rest use 1.000 and 31/12/2026.
 THOUSANDS = dict.fromkeys(("en", "zh", "ja", "ko", "hi", "ar"), ",") | dict.fromkeys(("fr", "pl", "ru", "uk"), " ")
+# Patterns for time.strftime(); see date_format().
 DATES = {
     **dict.fromkeys(("en", "ko"), "%Y-%m-%d"),
     **dict.fromkeys(("zh", "ja"), "%Y/%m/%d"),
     **dict.fromkeys(("de", "pl", "tr", "ru", "uk"), "%d.%m.%Y"),
     "nl": "%d-%m-%Y",
 }
+# The present language and its dictionary. A dictionary that is changed, instead of two global
+# variables, so that no function needs a `global` statement.
 _state = {"lang": "en", "text": {}}
 
 
 def use(code):
-    """Switch language; unknown codes fall back to English."""
+    """Switch to the language with this code; unknown codes fall back to English.
+
+    The language file is only imported here, so starting QC reads one dictionary at most.
+    The unknown code can come from a settings file that was edited by hand.
+    """
     code = code if code in LANGUAGES else "en"
     _state["lang"] = code
     _state["text"] = {} if code == "en" else importlib.import_module(f".lang_{code}", __package__).TEXT
 
 
 def current():
+    """Code of the language in use, such as "nl"."""
     return _state["lang"]
 
 
 def thousands():
+    """The character between groups of three digits in large numbers."""
     return THOUSANDS.get(_state["lang"], ".")
 
 
 def date_format():
+    """Pattern for time.strftime() that writes a full date the way this language does."""
     return DATES.get(_state["lang"], "%d/%m/%Y")
 
 
 def T(text):
-    """Translate a source text. A leading ~ marks a short function key label."""
+    """Translate a source text.
+
+    A leading ~ marks a short label in the function key bar. Those are separate entries,
+    because the word on a key has only a few columns, while the same English word may appear
+    elsewhere with more room ("~Copy" and "Copy"). For a text without a translation, the ~
+    is removed, so English needs no dictionary at all.
+
+    `or` instead of a default also covers an empty translation.
+    """
     return _state["text"].get(text) or text.removeprefix("~")

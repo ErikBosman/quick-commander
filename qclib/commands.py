@@ -7,6 +7,8 @@ the command line and never run straight away.
 
 import shutil
 
+# (command, what it does). The description is the English source text; it is translated when shown,
+# and the search in the list looks at both parts.
 COMMANDS = [
     ("ls -lah", "List files with details"),
     ("find . -iname '*TEXT*'", "Find files by name"),
@@ -60,10 +62,14 @@ COMMANDS = [
 
 
 def program(cmd):
-    """The program a command is about: the word after sudo, if there is one."""
+    """The program a command is about: the word after sudo, if there is one. Used for `man`, and to see if it exists."""
     return cmd.removeprefix("sudo ").split()[0]
 
 
 def available():
-    """Only what this computer has, so everyone sees their own package manager."""
+    """The (command, description) pairs whose program is on this computer.
+
+    So everyone sees the examples for their own package manager only, and no command is
+    offered that would fail with "command not found".
+    """
     return [(c, d) for c, d in COMMANDS if shutil.which(program(c))]

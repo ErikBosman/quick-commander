@@ -1,4 +1,12 @@
-"""Help texts (F1). Rows are (keys, description); a plain string is a heading."""
+"""Help texts (F1), for the main screen, the viewer and the editor.
+
+Each page is (title, rows). A row is (keys, description), or a plain string for a heading.
+Without keys the description is a remark that starts at the left. They are data and not
+one long text, so that the columns can be lined up in any language: translations differ in
+length. The names of keys are not translated.
+
+The same tables are in docs/manual.md; a test checks that the two are equal.
+"""
 
 from .i18n import T
 from .term import swidth
@@ -114,6 +122,11 @@ EDITOR = (
 
 
 def build(page):
+    """Turn a page into text, in the language in use.
+
+    The width is measured with swidth(), in columns on the screen, because len() counts
+    wrong for wide characters.
+    """
     title, rows = page
     out = [f"{T(title)} — {T('KEYS')}"]
     w = max(swidth(r[0]) for r in rows if isinstance(r, tuple))
@@ -126,6 +139,11 @@ def build(page):
 
 
 def show(what="main"):
+    """Show a help page in the viewer. what: "main", "viewer" or "editor".
+
+    The viewer brings scrolling and searching for free. It is imported here and not at the
+    top, because the viewer itself imports this module for its own F1.
+    """
     from .viewer import Viewer
 
     text = build({"main": MAIN, "viewer": VIEWER, "editor": EDITOR}[what])

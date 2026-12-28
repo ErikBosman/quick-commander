@@ -1,5 +1,9 @@
+# Style: `ruff check` finds mistakes, `ruff format` lays out the code.
 line-length = 120
 
 [lint]
 select = ["E", "F", "W", "B", "UP", "C4"]
+# Left out on purpose: E501 long lines (the formatter handles code; texts may be longer), E731
+# lambdas with a name, E741 short names such as l, B023 functions made in a loop that are used at
+# once, B904 raising inside except, B905 zip() without strict.
 ignore = ["E501", "E731", "E741", "B023", "B904", "B905"]

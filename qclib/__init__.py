@@ -17,6 +17,35 @@ How the modules fit together, from the bottom up:
   app                 the main screen: ties everything to keys and menus
 
 Only Python's standard library is used, so installing is copying files.
+
+What happens when you press a key, for example F5:
+
+  1. term reads the bytes from the terminal and makes the name "f5" of them.
+  2. app.run() gives that name to app.key(), which looks it up in the key map: copy().
+  3. copy() asks where to, with a dialog from widgets, and makes a Job from ops.
+  4. The job copies in its own thread, through the vfs objects of both panels. It never
+     draws or asks anything itself: it leaves a question, and the main thread asks it.
+  5. When the job is done, the panels read their folders again.
+
+A few rules hold everywhere:
+
+  - Only the main thread draws and reads the keyboard, because curses can't be shared.
+    Slow work runs in another thread, while the main thread shows progress.
+  - File names are never put in a command without quoting, and options end with --, so that
+    a strange name can't be taken for something else. Text from files and programs passes
+    clean() before it reaches the screen, because it could hold commands for the terminal.
+  - New files are written under a temporary name and then renamed. After an error or a
+    power cut there is the old file or the new one, never half of one.
+  - All texts for the user go through T() from i18n.
+
+Good places to start reading: vfs.FS, the interface all file systems share; ops.Job; and
+app.App.key().
+
+Short names that return everywhere: c and o are the active panel (current) and the other
+one, e an entry in a panel, fs a file system from vfs, k a key, st the result of stat() or
+a style, h and w a height and width, y and x a row and column on the screen, v the values
+that were filled in in a dialog.
 """
 
+# Shown by `qc --version` and in the About window.
 __version__ = "1.4.1"
