@@ -48,7 +48,7 @@ listings of `.prg` files with F3.
 `find` (so Linux).
 
 **Root when needed** — may you not write somewhere? QC offers to go on as root through
-`sudo`; Ctrl+X switches by hand. The panel title turns red, and QC itself never runs
+`sudo`, after a clear warning; Ctrl+X switches by hand. The panel title turns red, and QC itself never runs
 as root: only the separate commands do.
 
 **System and network** — Ctrl+V shows processor, memory, disks and programs live; Tab

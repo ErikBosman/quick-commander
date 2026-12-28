@@ -175,6 +175,15 @@ class App:
         p.fs = fs
         p.load()
 
+    @staticmethod
+    def warn_root(reason=""):
+        """Say what root can do before switching. "No" is the default, so Enter by reflex is harmless."""
+        text = T(
+            "As root you can change or delete anything on this computer, even what the system needs. "
+            "Deleting skips the trash and is permanent."
+        )
+        return ask(T("Root mode"), f"{reason}{text}\n\n{T('Continue as root (sudo)?')}", danger=True, focus=1) == 0
+
     def leave_root(self, p):
         p.fs = LOCAL
         p.load()
@@ -184,7 +193,8 @@ class App:
         if c.fs is self.root:
             self.leave_root(c)
         elif c.fs is LOCAL:
-            self.become_root(c)
+            if self.warn_root():
+                self.become_root(c)
         else:
             error(T("This only works in ordinary, local folders."))
 
@@ -194,7 +204,7 @@ class App:
             blocked = not os.access(p.path, os.W_OK | os.X_OK)
         if p.fs is not LOCAL or not blocked or os.geteuid() == 0 or not shutil.which(vfs.SudoFS.SUDO):
             return False
-        if ask(T("No permission"), T("You are not allowed to do this here. Continue as root (sudo)?")) != 0:
+        if not self.warn_root(T("A normal user is not allowed to do this here.") + "\n\n"):
             return False
         self.become_root(p)
         return True
