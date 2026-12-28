@@ -1,123 +1,89 @@
 # QuickCommander (QC)
 
-A two-panel file manager for the terminal, in the spirit of the later Norton
-Commanders, with today's extras. It only needs Python 3.12+; there are no other
-dependencies (`7z` and `ssh` are used when available).
+**A fast two-panel file manager for the terminal**, in the spirit of the later Norton
+Commanders, with today's extras: archives and other computers as folders, undo, Git, USB
+sticks, and live system screens. In 18 languages, with only Python as a requirement.
+
+**[Install](docs/install.md)** · **[Manual](docs/manual.md)** ·
+[All keys](docs/manual.md#all-keys) · [Report a problem](https://github.com/ErikBosman/quick-commander/issues)
+
+![Panels](docs/panels.png)
 
 > **Made with AI, open to all.** The code, texts and translations were written by
 > Claude, an AI model by Anthropic, at the request and under the direction of
 > [ErikBosman](https://github.com/ErikBosman). Everyone may read, use, change and share
 > it under the [MIT licence](LICENSE).
 
-![Panels](docs/panels.png)
-
 ## Install
 
-```sh
-./install.sh            # into ~/.local/bin, no root needed
-qc                      # start
-./install.sh --remove   # uninstall
-```
-
-**Options › Settings** has a switch to start QC whenever a terminal opens. It adds a
-marked block to `~/.bashrc` or `~/.zshrc`, and removes it when you switch it off.
-
-To stay in the last visited folder after quitting, add this to `~/.bashrc`:
+For Linux with Python 3.12 or newer. No root needed:
 
 ```sh
-eval "$(command qc --shell-init)"
+git clone https://github.com/ErikBosman/quick-commander.git
+cd quick-commander
+./install.sh
+qc
 ```
 
-## Features
+The [installation page](docs/install.md) has the commands for Fedora, Ubuntu, Mint, Debian,
+Arch, openSUSE, RHEL, Rocky, Alma, Alpine, Void, Gentoo, NixOS and WSL, and helps when your
+Python is too old. Update with `git pull && ./install.sh`; remove with `./install.sh --remove`.
 
-**Panels** — full, brief, long, info, folder tree and quick view; tabs, filters,
-natural sorting (`9` before `10`), quick search with Alt+letter, favourites,
-mouse support. In a git repository each file shows whether it is modified, new,
-ignored or in conflict. Visited folders are ranked by use: a few letters after Alt+F8,
-or `cd word`, take you back.
+## Three keys to start with
 
-**Files** — copy and move with progress, pause and background mode; instant on
-btrfs/xfs thanks to reflinks; an aborted copy leaves the old file intact. F8 uses
-the desktop trash, Ctrl+Z takes back deleting, moving and renaming, and Alt+Del shows
-the whole trash, to restore, delete or empty. Copies can be checked afterwards: QC reads
-them back and compares them with the source. Copies in the background wait for each
-other, which is faster on one disk; N starts one right away.
+| Key | What it does |
+|---|---|
+| **F1** | shows all keys |
+| **F9** | opens the menu |
+| **Ctrl+K** | finds any function by name |
 
-**USB sticks** — Alt+F1 also lists disks that are not mounted: Enter mounts one, Del
-removes it safely. This uses `udisksctl`, like the desktop, so no root is needed.
+Tab switches between the panels, Enter opens, F5 copies to the other side and F10 quits. New to
+two panels? Follow [the first five minutes](docs/manual.md#the-first-five-minutes).
 
-**Git** — Ctrl+F8 lists what changed: look at the differences, choose files with Space,
-commit, and browse the history.
+Does your desktop catch a key? Press Esc and then a digit: Esc 0 is F10.
+[More about that](docs/manual.md#when-a-key-does-nothing).
 
-**Archives as folders** — zip (writable too), tar.*, and through 7z also 7z, rar,
-iso, rpm, deb and more. **C64**: open d64, d71 and d81 images, and read BASIC
-listings of `.prg` files with F3.
+## What it can do
 
-**SSH** — browse other computers and copy both ways. The other side needs GNU
-`find` (so Linux). *Compare folders* can check a whole backup by contents: the other
-computer calculates its own checksums, so no files travel.
+| | |
+|---|---|
+| **[Panels](docs/manual.md#the-screen)** | six views, tabs, filters, natural sorting, quick search, mouse |
+| **[Files](docs/manual.md#copying-moving-and-deleting)** | background copying with pause and a queue, checking afterwards, instant copies on btrfs and xfs |
+| **[Undo and trash](docs/manual.md#undo-and-the-trash)** | Ctrl+Z for deleting, moving and renaming; the trash of your desktop |
+| **[Archives](docs/manual.md#archives)** | zip, tar, 7z, rar, iso, rpm, deb and Commodore disk images, opened as folders |
+| **[USB sticks](docs/manual.md#usb-sticks-and-disks)** | mount with Enter, remove safely with Del |
+| **[SSH](docs/manual.md#other-computers-over-ssh)** | browse other computers, copy both ways, check a backup by contents |
+| **[Root when needed](docs/manual.md#files-that-need-root)** | only for the separate commands, after a warning |
+| **[Viewer and editor](docs/manual.md#viewing-and-editing)** | hex, regex, encodings, large files, syntax colours |
+| **[Tools](docs/manual.md#finding-files)** | find, compare, synchronize, multi-rename, duplicates, disk usage |
+| **[Git](docs/manual.md#git)** | marks in the panels; differences, commit and history |
+| **[System](docs/manual.md#system-network-and-services)** | live processor, memory, network and systemd services |
+| **[Command help](docs/manual.md#the-command-line)** | `? disk` finds examples of terminal commands |
 
-**Root when needed** — may you not write somewhere? QC offers to go on as root through
-`sudo`, after a clear warning; Ctrl+X switches by hand. The panel title turns red, and QC itself never runs
-as root: only the separate commands do.
-
-**System and network** — Ctrl+V shows processor, memory, disks and programs live; Tab
-goes to the network, with speeds, addresses, connections and listening ports, and then
-to the systemd services: failed ones first, each with its log. C, M, N
-and P sort the programs by processor, memory, name or number.
-
-**Help with commands** — `?` on the command line lists examples of terminal commands,
-`? disk` searches them, and Enter puts one on the command line to complete.
-
-**Tools** — find by name, contents, size and date; compare and synchronize
-folders; multi-rename with preview; file differences; disk usage; duplicate
-files; checksums; split and join; mode, owner and time.
-
-**Viewer and editor** — hex, regex search, text encodings, large files; an editor
-with syntax colours, undo, find and replace, and the system clipboard.
-
-**Screensaver** — starry sky or warp speed, after a number of minutes you
-choose.
-
-![Commodore 64 theme](docs/c64.png)
-![Quick view](docs/quickview.png)
+![The Git screen](docs/git.png)
 ![System information](docs/system.png)
-![Screensaver](docs/screensaver.png)
 
-## Themes
+## Themes and languages
 
-**Options › Colour theme**: Norton blue, night, light, Commodore 64, black and white, a
-green or amber monitor, high contrast on black, and two for colour-blind people:
-red-green (blue against orange) and blue-yellow (blue-green against red). The tests
+Ten colour themes, including high contrast and two for colour-blind people. The tests
 calculate the contrast and simulate what a colour-blind person sees.
 
-## Languages
+![Commodore 64 theme](docs/c64.png)
 
-English is the default. Choose another one with **Options › Language**: Dutch,
-Spanish, French, German, Italian, Portuguese, Polish, Turkish, Indonesian,
-Vietnamese, Russian, Ukrainian, Chinese, Japanese, Korean, Hindi or Arabic. Arabic depends on your terminal's support for right-to-left
-text. Translations live in `qclib/lang_xx.py`; corrections are welcome.
-
-## Keys
-
-F1 lists them all; **Ctrl+K** finds every function by name. Does your desktop
-catch a key (KDE takes Alt+F1 and Alt+F2, for example)? Press Esc and then a digit
-(Esc 0 = F10), or use Shift+F1/F2 for the disk list.
-
-## Configuration
-
-In `~/.config/qc`: `menu` (user menu, F2), `assoc` (which program opens which
-file) and `state.json`. Edit the first two from the Options menu.
-
-## Tests
-
-```sh
-python3 -m unittest discover -s tests
-```
+English, Dutch, Spanish, French, German, Italian, Portuguese, Polish, Turkish, Indonesian,
+Vietnamese, Russian, Ukrainian, Chinese, Japanese, Korean, Hindi and Arabic. The translations
+were made by AI too, so corrections by native speakers are very welcome.
 
 ## The code
 
 Plain Python without dependencies, meant to be read. Start with the overview in
-[`qclib/__init__.py`](qclib/__init__.py); each module explains at the top what it does and
-why it works that way. `ruff check` and `ruff format` keep the style the same. Bug
-reports, translations and pull requests are welcome.
+[`qclib/__init__.py`](qclib/__init__.py); each module explains at the top what it does and why it
+works that way.
+
+```sh
+./qc                                    # try it without installing
+python3 -m unittest discover -s tests   # run the tests
+ruff check && ruff format               # keep the style the same
+```
+
+Bug reports, translations and pull requests are welcome.

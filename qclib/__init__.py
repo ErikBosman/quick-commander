@@ -19,4 +19,4 @@ How the modules fit together, from the bottom up:
 Only Python's standard library is used, so installing is copying files.
 """
 
-__version__ = "1.4.0"
+__version__ = "1.4.1"

@@ -817,7 +817,7 @@ class UI:
             if 0 in r:
                 data = os.read(0, 65536)
                 if not data:
-                    raise EOFError("terminal gesloten")
+                    raise EOFError("terminal closed")
                 self.keys.feed(data)
             elif not r:
                 if self.keys.buf:

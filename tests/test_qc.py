@@ -691,6 +691,50 @@ class Themes(unittest.TestCase):
                         self.assertGreater(d, 20, (theme, kind, a, b))
 
 
+def key_tables():
+    """The help texts as Markdown, for docs/manual.md."""
+    from qclib import help
+
+    out = ""
+    for title, rows in (help.MAIN, help.VIEWER, help.EDITOR):
+        out += f"\n### {'Main screen' if title == 'QUICKCOMMANDER' else title.capitalize()}\n"
+        for r in rows:
+            if isinstance(r, str):
+                out += f"\n| {r} | |\n|---|---|\n"
+            elif r[0]:
+                out += f"| {r[0].replace('*', chr(92) + '*')} | {r[1]} |\n"
+    return out + "\n"
+
+
+class Docs(unittest.TestCase):
+    ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    PAGES = ("README.md", "docs/install.md", "docs/manual.md")
+
+    def text(self, page):
+        with open(os.path.join(self.ROOT, page), encoding="utf-8") as f:
+            return f.read()
+
+    def test_keys(self):
+        self.assertIn(key_tables(), self.text("docs/manual.md"))
+
+    def test_links(self):
+        """Every link and picture inside the documentation leads somewhere."""
+
+        def anchors(text):
+            heads = re.findall(r"^#+ (.+)$", re.sub(r"```.*?```", "", text, flags=re.S), re.M)
+            return {re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-") for h in heads}
+
+        for page in self.PAGES:
+            for link in re.findall(r"\]\(([^)\s]+)\)", self.text(page)):
+                if link.startswith("http"):
+                    continue
+                file, _, anchor = link.partition("#")
+                target = os.path.normpath(os.path.join(os.path.dirname(page), file)) if file else page
+                self.assertTrue(os.path.exists(os.path.join(self.ROOT, target)), f"{page}: {link}")
+                if anchor:
+                    self.assertIn(anchor, anchors(self.text(target)), f"{page}: {link}")
+
+
 class Translations(unittest.TestCase):
     """Every source text must be translated, with the same placeholders."""
 
