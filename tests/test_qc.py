@@ -1059,8 +1059,8 @@ class Docs(unittest.TestCase):
     }
     # Folders with a manual and an installation page. Dutch has only the manual.
     FOLDERS = ("docs", "docs/fr", "docs/de")
-    # The guide of one page, in every language of the program but Klingon.
-    GUIDES = {code: f"docs/quick/{code}.md" for code in i18n.LANGUAGES if code != "tlh"}
+    # The guide of one page, in every language of the program.
+    GUIDES = {code: f"docs/quick/{code}.md" for code in i18n.LANGUAGES}
     PAGES = (
         "README.md",
         "docs/nl/manual.md",
@@ -1105,9 +1105,7 @@ class Docs(unittest.TestCase):
             self.assertTrue(any(word in f"{c} {i18n.T(d)}".lower() for c, d in commands.COMMANDS), page)
             text = text.replace(f"`? {word}`", "`? disk`")
             self.assertEqual((code(text), keys(text)), (code(english), keys(english)), page)
-            line = " · ".join(
-                f"**{n}**" if c == lang else f"[{n}]({c}.md)" for c, n in i18n.LANGUAGES.items() if c != "tlh"
-            )
+            line = " · ".join(f"**{n}**" if c == lang else f"[{n}]({c}.md)" for c, n in i18n.LANGUAGES.items())
             self.assertIn(line, text, page)
             for name in ("Options", "Language…", "SSH connection…"):
                 self.assertIn(i18n.T(name), " ".join(text.split()), page)  # a name can be split over two lines

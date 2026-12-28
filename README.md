@@ -2,7 +2,7 @@
 
 **A fast two-panel file manager for the terminal**, in the spirit of the later Norton
 Commanders, with today's extras: archives and other computers as folders, undo, Git, USB
-sticks, and live system screens. In 23 languages, with only Python as a requirement.
+sticks, and live system screens. In 22 languages, with only Python as a requirement.
 
 **[Install](docs/install.md)** · **[Manual](docs/manual.md)** ·
 [All keys](docs/manual.md#all-keys) · [Report a problem](https://github.com/ErikBosman/quick-commander/issues)
@@ -78,7 +78,7 @@ calculate the contrast and simulate what a colour-blind person sees.
 
 English, Dutch, Frisian, Gronings, Spanish (also for Argentina), French, German, Italian,
 Portuguese (also for Brazil), Polish, Turkish, Indonesian, Vietnamese, Russian, Ukrainian, Chinese,
-Japanese, Korean, Hindi, Arabic and Klingon. The translations were made by AI too, so they may
+Japanese, Korean, Hindi and Arabic. The translations were made by AI too, so they may
 contain mistakes.
 
 ## The code

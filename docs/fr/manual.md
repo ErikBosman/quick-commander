@@ -517,9 +517,8 @@ fond noir, et deux pour le daltonisme : rouge-vert et bleu-jaune.
 
 **Langue :** anglais, néerlandais, frison, gronings, espagnol (aussi pour l'Argentine), français, allemand, italien,
 portugais (aussi pour le Brésil), polonais, turc, indonésien, vietnamien, russe, ukrainien, chinois, japonais, coréen,
-hindi, arabe et klingon. Après le changement, vous pouvez garder la nouvelle langue ou revenir en arrière. L'arabe
-dépend de la façon dont votre terminal gère le texte de droite à gauche. Le klingon n'a pas de mots pour beaucoup de
-termes informatiques : certains sont donc décrits, et d'autres restent en anglais.
+hindi et arabe. Après le changement, vous pouvez garder la nouvelle langue ou revenir en arrière. L'arabe
+dépend de la façon dont votre terminal gère le texte de droite à gauche.
 
 **Économiseur d'écran :** un ciel étoilé, la vitesse de distorsion ou les deux en alternance. Il démarre après 5 minutes
 sans touche ; vous pouvez changer ce délai ou désactiver l'économiseur. Shift+F9 le lance tout de suite.

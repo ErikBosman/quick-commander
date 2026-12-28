@@ -49,7 +49,6 @@ LANGUAGES = {
     "ko": "한국어",
     "hi": "हिन्दी",
     "ar": "العربية",
-    "tlh": "tlhIngan Hol",
 }
 # How each language writes numbers and dates. One that is not named here gets 1.000 and 31/12/2026.
 THOUSANDS = dict.fromkeys(("en", "zh", "ja", "ko", "hi", "ar"), ",")

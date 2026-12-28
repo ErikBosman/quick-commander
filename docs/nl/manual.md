@@ -520,10 +520,9 @@ hoog contrast op zwart, en twee voor kleurenblinden: rood-groen en blauw-geel.
 
 **Taal:** Engels, Nederlands, Fries, Gronings, Spaans (ook voor Argentinië), Frans, Duits, Italiaans,
 Portugees (ook voor Brazilië), Pools, Turks, Indonesisch, Vietnamees, Russisch, Oekraïens, Chinees,
-Japans, Koreaans, Hindi, Arabisch en Klingon. Na het overschakelen kun je de nieuwe taal houden of
+Japans, Koreaans, Hindi en Arabisch. Na het overschakelen kun je de nieuwe taal houden of
 teruggaan. Hoe goed Arabisch eruitziet, hangt af van hoe goed je terminal tekst van rechts naar links
-ondersteunt. Klingon heeft voor veel computertermen geen woord. Sommige zijn daarom omschreven, en
-andere blijven in het Engels.
+ondersteunt.
 
 **Screensaver:** een sterrenhemel, warpsnelheid of beide om de beurt. Hij start na 5 minuten zonder
 toets; dat kun je veranderen of uitzetten. Shift+F9 start hem meteen.

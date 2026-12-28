@@ -504,9 +504,8 @@ und zwei für Farbenblinde: Rot-Grün und Blau-Gelb.
 
 **Sprache:** Englisch, Niederländisch, Friesisch, Gronings, Spanisch (auch für Argentinien), Französisch, Deutsch, Italienisch,
 Portugiesisch (auch für Brasilien), Polnisch, Türkisch, Indonesisch, Vietnamesisch, Russisch, Ukrainisch, Chinesisch, Japanisch,
-Koreanisch, Hindi, Arabisch und Klingonisch. Nach dem Wechsel kannst du die neue Sprache behalten oder
-zurückgehen. Arabisch hängt davon ab, wie gut dein Terminal Text von rechts nach links unterstützt. Klingonisch hat für viele
-Computerbegriffe keine Wörter, darum sind manche davon umschrieben und andere bleiben englisch.
+Koreanisch, Hindi und Arabisch. Nach dem Wechsel kannst du die neue Sprache behalten oder
+zurückgehen. Arabisch hängt davon ab, wie gut dein Terminal Text von rechts nach links unterstützt.
 
 **Bildschirmschoner:** ein Sternenhimmel, Warpgeschwindigkeit oder beides abwechselnd. Er startet nach 5 Minuten ohne Tastendruck;
 das kannst du ändern oder ausschalten. Shift+F9 startet ihn sofort.

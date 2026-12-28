@@ -496,9 +496,8 @@ high contrast on black, and two for colour-blind people: red-green and blue-yell
 
 **Language:** English, Dutch, Frisian, Gronings, Spanish (also for Argentina), French, German, Italian,
 Portuguese (also for Brazil), Polish, Turkish, Indonesian, Vietnamese, Russian, Ukrainian, Chinese,
-Japanese, Korean, Hindi, Arabic and Klingon. After switching you can keep the new language or go
-back. Arabic depends on how well your terminal supports text from right to left. Klingon has no words
-for many computer terms, so some of those are described and others stay in English.
+Japanese, Korean, Hindi and Arabic. After switching you can keep the new language or go
+back. Arabic depends on how well your terminal supports text from right to left.
 
 **Screensaver:** a starry sky, warp speed or both in turn. It starts after 5 minutes without a key; you can
 change that or switch it off. Shift+F9 starts it right away.
