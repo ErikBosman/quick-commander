@@ -18,7 +18,7 @@ root is needed and nothing else on your computer changes.
   [Void](#void) ·
   [Gentoo](#gentoo) ·
   [NixOS](#nixos) ·
-  [Windows (WSL)](#windows-through-wsl)
+  [Windows](#windows)
 - [When your Python is too old](#when-your-python-is-too-old)
 - [After installing](#after-installing)
 - [Updating and removing](#updating-and-removing)
@@ -182,11 +182,12 @@ services.udisks2.enable = true;
 Then run `./install.sh` as usual. Don't run it inside `nix-shell`: the installed `qc` would
 then point to a Python that the garbage collector may remove.
 
-### Windows, through WSL
+### Windows
 
-Install a distribution such as Ubuntu with `wsl --install`, open it, and follow the steps for
-that distribution. Windows Terminal works well with the colours and the mouse. QC does not
-run on Windows itself.
+If you have a reason to use Linux, don't use Windows.
+
+QC did look for a way to run there, but Windows was busy installing updates. It is now at 30%.
+Please don't turn off your computer. Or do, and start it again with one of the distributions above.
 
 ### Another distribution
 

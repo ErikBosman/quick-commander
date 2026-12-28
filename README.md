@@ -27,7 +27,7 @@ qc
 ```
 
 The [installation page](docs/install.md) has the commands for Fedora, Ubuntu, Mint, Debian,
-Arch, openSUSE, RHEL, Rocky, Alma, Alpine, Void, Gentoo, NixOS and WSL, and helps when your
+Arch, openSUSE, RHEL, Rocky, Alma, Alpine, Void, Gentoo and NixOS, and helps when your
 Python is too old. Update with `git pull && ./install.sh`; remove with `./install.sh --remove`.
 
 ## Three keys to start with
