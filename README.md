@@ -72,7 +72,7 @@ calculate the contrast and simulate what a colour-blind person sees.
 
 English, Dutch, Spanish, French, German, Italian, Portuguese, Polish, Turkish, Indonesian,
 Vietnamese, Russian, Ukrainian, Chinese, Japanese, Korean, Hindi and Arabic. The translations
-were made by AI too, so corrections by native speakers are very welcome.
+were made by AI too, so they may contain mistakes.
 
 ## The code
 
@@ -86,4 +86,11 @@ python3 -m unittest discover -s tests   # run the tests
 ruff check && ruff format               # keep the style the same
 ```
 
-Bug reports, translations and pull requests are welcome.
+## Issues and forks
+
+You are welcome to [post an issue](https://github.com/ErikBosman/quick-commander/issues): a bug, an
+idea or a better translation. Please don't count on a change, though. This is a personal
+project, and I might not change the tool.
+
+Want to turn it into something else? Fork it and make it your own. That is fine, and the
+[MIT licence](LICENSE) allows it: just keep the licence text with it.

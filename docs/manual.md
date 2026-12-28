@@ -657,8 +657,12 @@ screens read Linux files, so at least those will not work.
 **How does it compare to Midnight Commander?** Both have two panels and mostly the same keys. QC does
 not run mc's scripts or read its settings.
 
-**A translation is wrong. Where do I fix it?** In `qclib/lang_xx.py`, one line for each text. Issues and
-pull requests are welcome.
+**A translation is wrong. Where do I fix it?** In `qclib/lang_xx.py`, one line for each text. You can change it in
+your own copy, or post an issue.
 
 **I found a bug.** [Open an issue](https://github.com/ErikBosman/quick-commander/issues), and tell what you
-did, what happened, and which distribution, terminal and `qc --version` you use.
+did, what happened, and which distribution, terminal and `qc --version` you use. It may not be fixed:
+this is a personal project.
+
+**May I make my own version?** Yes. Fork it and turn it into whatever you like, as long as you keep the
+[licence text](../LICENSE) with it.
