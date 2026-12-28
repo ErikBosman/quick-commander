@@ -2,7 +2,7 @@
 
 [README](../../README.md) · [Installation](install.md) · **Manuel**
 
-[English](../manual.md) · **Français** · [Deutsch](../de/manual.md)
+[English](../manual.md) · [Nederlands](../nl/manual.md) · **Français** · [Deutsch](../de/manual.md)
 
 **Pour commencer**
 - [Les cinq premières minutes](#les-cinq-premières-minutes)
@@ -108,6 +108,9 @@ disque.
 | Arborescence | les dossiers en arbre ; Enter en ouvre un dans l'autre panneau |
 | Aperçu rapide | le contenu du fichier de l'autre panneau, pendant que vous parcourez la liste (Ctrl+Q) |
 
+*Complet* laisse de côté la date et l'heure quand le terminal fait moins de 84 colonnes, et *Détaillé* montre le
+propriétaire à partir de 120 colonnes. Un panneau seul (Ctrl+P) a plus de place.
+
 Choisissez à nouveau *Infos*, *Arborescence* ou *Aperçu rapide* pour retrouver les fichiers.
 
 ![Aperçu rapide](../quickview.png)
@@ -116,7 +119,7 @@ Choisissez à nouveau *Infos*, *Arborescence* ou *Aperçu rapide* pour retrouver
 l'inverser. Les nombres dans les noms sont triés naturellement : `9` vient avant `10`.
 
 **Filtre :** *Gauche › Filtre…* ne montre que certains fichiers, comme `*.py;*.md`. Laissez le champ vide pour tout
-revoir.
+revoir. Les dossiers restent toujours visibles.
 
 **Fichiers cachés :** Alt+. les montre ou les masque.
 
@@ -145,7 +148,7 @@ général. **Ctrl+S** lance la même recherche rapide.
 
 | Touche | Va vers |
 |---|---|
-| Enter | le dossier sous le curseur |
+| Enter | le dossier sous le curseur ; pour les fichiers, voir [Associations de fichiers](#associations-de-fichiers) |
 | Ctrl+PgUp | le dossier parent, de n'importe où dans la liste |
 | Alt+← et Alt+→ | le dossier précédent et le suivant, comme dans un navigateur |
 | Alt et une lettre | recherche rapide : continuez à taper le nom ; ↓ et ↑ vont au résultat suivant et précédent |
@@ -164,7 +167,7 @@ Sans sélection, tout s'applique au fichier sous le curseur. Pour traiter plusie
 - **Ins** sélectionne un fichier et descend. **Space** le sélectionne sans bouger ; sur un dossier, la
   taille s'affiche aussi.
 - **+** sélectionne un groupe par nom, comme `*.jpg;*.png`. **-** désélectionne un groupe, et **\*** inverse la
-  sélection.
+  sélection. + et \* ne touchent pas aux dossiers, mais pour + vous pouvez cocher *Dossiers aussi*.
 - Le **clic droit** et Ctrl+clic sélectionnent aussi.
 
 Les fichiers sélectionnés reçoivent un √ et une autre couleur, et le bas du panneau montre leur nombre et leur
@@ -176,8 +179,8 @@ taille. Les touches Space, +, - et \* ne font cela que si la ligne de commande e
 |---|---|
 | F5 | copier vers l'autre panneau |
 | F6 | déplacer vers l'autre panneau ; tapez plutôt un nouveau nom pour renommer |
-| Shift+F5 | faire une copie dans le même dossier |
-| Shift+F6 | renommer |
+| Shift+F5 | copier le fichier sous le curseur dans le même dossier |
+| Shift+F6 | renommer le fichier sous le curseur |
 | F7 | créer un dossier ; `a/b/c` en crée trois d'un coup |
 | F8 | mettre à la corbeille |
 | Shift+F8 | supprimer définitivement |
@@ -186,7 +189,9 @@ Vous pouvez changer la destination avant d'appuyer sur Enter ; un ↓ à côté 
 précédentes, que Ctrl+↓ affiche.
 
 **Options de copie**
-- *Suivre les liens* copie le fichier vers lequel un lien pointe, au lieu du lien.
+- *Suivre les liens* copie le fichier vers lequel un lien pointe, au lieu du lien. Cochez cette option pour copier un
+  lien de votre disque dans un zip, vers un autre ordinateur ou vers un panneau en mode root, car QC ne peut pas y créer
+  de liens.
 - *Vérifier ensuite* relit la copie et la compare avec la source. C'est plus long, mais utile pour une sauvegarde
   ou une vieille clé USB.
 
@@ -205,17 +210,17 @@ réglages.
 
 **Le fichier existe déjà ?** QC montre la date et la taille des deux, et dit lequel est le plus récent. Vous pouvez
 écraser, ignorer, renommer, ou décider pour tous les fichiers à la fois : *Tout*, *Tout ignorer* ou *Plus récents
-seulement*.
+seulement*. Sur votre propre ordinateur, *Ajouter* met le nouveau fichier à la fin de l'ancien.
 
 Un fichier est d'abord copié sous un nom temporaire. Si vous abandonnez en route, ou si le disque est plein, l'ancien
-fichier reste donc intact. Sur btrfs et xfs, une copie sur le même disque est instantanée et ne prend pas de place
-supplémentaire tant que vous ne la modifiez pas.
+fichier reste donc intact. Seul *Ajouter* écrit dans l'ancien fichier lui-même. Sur btrfs et xfs, une copie sur le même
+disque est instantanée et ne prend pas de place supplémentaire tant que vous ne la modifiez pas.
 
 ## Annuler et la corbeille
 
-**Ctrl+Z** annule ce que vous avez supprimé avec F8, déplacé ou renommé, y compris en série. Il montre d'abord ce qui
-va revenir. Appuyez encore pour l'action d'avant. Cela vaut pour les actions sur votre propre ordinateur, jusqu'à ce
-que vous fermiez QC. Les copies ne sont pas annulées : supprimez-les vous-même.
+**Ctrl+Z** annule ce que vous avez supprimé avec F8, déplacé ou renommé, y compris en série. QC montre d'abord ce qui va
+revenir. Appuyez encore pour l'action d'avant. Cela vaut pour les actions sur votre propre ordinateur, jusqu'à ce que
+vous fermiez QC. Les copies ne sont pas annulées : supprimez-les vous-même. Un fichier écrasé ne revient pas non plus.
 
 **Alt+Del** ouvre la corbeille avec tout son contenu, y compris ce que d'autres programmes y ont mis. C'est la même
 corbeille que celle de votre bureau.
@@ -238,15 +243,22 @@ QC le dit avant de le faire.
 - **F5** va à une ligne (`120`), une position (`0x100`) ou un pourcentage (`50%`).
 - **F8** essaie un autre encodage, pour les vieux fichiers avec des caractères bizarres.
 - **+** et **-** vont au fichier suivant et au précédent du dossier.
-- **F9** montre un programme Commodore 64 sous forme de listing BASIC.
+- Un programme Commodore 64 en BASIC (`.prg`) s'ouvre sous forme de listing. **F9** passe du listing aux octets et
+  inversement.
 
 F3 sur un dossier calcule sa taille.
 
-**F4** ouvre l'éditeur, et **Shift+F4** crée un nouveau fichier. Il a la coloration syntaxique, l'annulation, la
+**F4** ouvre l'éditeur, et **Shift+F4** crée un nouveau fichier. L'éditeur a la coloration syntaxique, l'annulation, la
 recherche et le remplacement, et utilise le presse-papiers du système. Les touches sont celles que vous connaissez :
-Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+Z, et Ctrl+S ou F2 pour enregistrer. F1 montre le reste.
+Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+Z, et Ctrl+S ou F2 pour enregistrer. F1 montre le reste. L'éditeur ouvre des fichiers
+jusqu'à 64 Mo.
 
-Vous préférez votre propre éditeur ? Une option dans *Options › Réglages…* fait que F4 lance `$EDITOR`.
+Ce que vous copiez ou coupez arrive dans le presse-papiers du système, sous Wayland et X11, avec les programmes de la
+[page d'installation](install.md#ce-quil-faut). Sous X11, Ctrl+V ne colle que ce que vous avez copié dans QC. Pour du
+texte d'un autre programme, utilisez la touche de votre terminal pour coller, souvent Ctrl+Shift+V.
+
+Vous préférez votre propre éditeur ? Une option dans *Options › Réglages…* fait que F4 lance `$EDITOR`. Si `$VISUAL` est
+défini aussi, c'est lui qui est utilisé.
 
 ![Thème Commodore 64](../c64.png)
 
@@ -270,7 +282,8 @@ d'abord : les mots en majuscules sont à remplir. F1 ouvre la page de manuel.
 
 ![Aide pour les commandes du terminal](../commands.png)
 
-Quand le panneau actif montre un autre ordinateur, les commandes s'y exécutent.
+Quand le panneau actif montre un autre ordinateur, les commandes s'y exécutent. En [mode
+root](#fichiers-réservés-à-root), elles s'exécutent en root.
 
 ## Archives
 
@@ -278,13 +291,20 @@ Quand le panneau actif montre un autre ordinateur, les commandes s'y exécutent.
 
 | Type | Lire | Modifier |
 |---|---|---|
-| zip, jar, apk, cbz, whl, xpi | oui | oui : y copier, supprimer, éditer |
+| zip, jar, war, apk, cbz, whl, xpi | oui | oui : y copier, créer des dossiers, supprimer, éditer |
 | tar, aussi avec gz, bz2, xz ou zst | oui | non |
-| 7z, rar, iso, rpm, deb, cab, arj, lzh, cpio, dmg, wim | avec `7z` | non |
+| 7z, rar, cbr, iso, rpm, deb, cab, arj, lzh, lha, cpio, dmg, wim | avec `7z` | non |
 | d64, d71, d81 (images de disquettes Commodore) | oui | non |
 
+Vous ne pouvez pas renommer ni copier des fichiers à l'intérieur d'un zip. Un zip dans une autre archive ou sur un autre
+ordinateur est en lecture seule : copiez-le d'abord sur votre propre disque.
+
 **Alt+F5** compresse les fichiers sélectionnés en zip, tar.gz, tar.xz, tar.zst, tar ou 7z. **Alt+F6** extrait des
-archives, chacune dans son propre dossier sauf si vous le désactivez. Pour tar.zst, il faut Python 3.14 ou plus récent.
+archives, chacune dans son propre dossier sauf si vous le désactivez. Pour tar.zst, il faut Python 3.14 ou plus récent,
+et pour 7z le programme `7z`.
+
+Un zip reçoit le fichier vers lequel un lien pointe, pas le lien. Les liens vers des dossiers sont laissés de côté, et
+QC vous dit lesquels. Un tar garde les liens tels quels.
 
 Les fichiers comme `.docx` et `.epub` sont en fait des zip, mais Enter les ouvre avec leur propre programme.
 
@@ -308,7 +328,8 @@ apparaît sur l'écran normal.
 
 Ensuite, le panneau fonctionne comme les autres : copier dans les deux sens, voir, éditer, renommer et supprimer. Un
 fichier que vous éditez est rapatrié, puis renvoyé quand vous l'enregistrez. La suppression est définitive, car il n'y a
-pas de corbeille de l'autre côté.
+pas de corbeille de l'autre côté. *Comparer les dossiers* fonctionne aussi, mais [la plupart des outils ont besoin d'un
+dossier local](#rechercher-des-fichiers).
 
 La connexion utilise votre propre programme `ssh`, avec vos clés et vos réglages, et reste ouverte cinq minutes après la
 dernière utilisation. Pour un ordinateur sur un autre port, ou avec sa propre clé, ajoutez-le à `~/.ssh/config` :
@@ -329,17 +350,25 @@ Vous n'avez pas le droit d'écrire quelque part ? QC propose de continuer en roo
 demande votre mot de passe. **Ctrl+X** active et désactive le mode root à la main.
 
 En mode root, le titre du panneau est rouge. QC lui-même ne tourne jamais en root : seules les commandes séparées de ce
-panneau le font, comme la copie d'un fichier. L'autre panneau reste à vous. Il n'y a ni corbeille ni annulation en mode
-root : prenez votre temps.
+panneau le font, comme la copie d'un fichier. **Ce que vous y tapez sur la ligne de commande s'exécute aussi en root, et
+Ctrl+G ouvre un shell root.** L'autre panneau reste à vous. Il n'y a ni corbeille ni annulation en mode root : prenez
+votre temps.
+
+En mode root, vous pouvez copier, déplacer, renommer, supprimer, voir, éditer, créer des dossiers et comparer. [La
+plupart des autres outils](#rechercher-des-fichiers) n'y fonctionnent pas, comme *Attributs*. Utilisez alors une
+commande, par exemple `chown`.
 
 ## Rechercher des fichiers
+
+Cet outil et la plupart des suivants ne fonctionnent que dans des dossiers ordinaires de votre propre ordinateur : ni
+dans une archive, ni par SSH, ni en mode root. *Comparer les dossiers* et *Comparer les fichiers* y fonctionnent, eux.
 
 **Alt+F7** cherche à partir du dossier actuel et en dessous. Vous pouvez combiner :
 
 - **Nom :** `rapport` trouve tous les noms qui contiennent ce mot ; `*.jpg;*.png` trouve ces types.
 - **Contenu :** du texte ou une expression régulière.
 - **Taille :** au moins `10M`, par exemple.
-- **Date :** modifié ces derniers jours.
+- **Date :** modifié au cours des derniers jours ; vous choisissez combien.
 - Les fichiers cachés, les dossiers, et s'il faut rester sur un seul disque.
 
 Dans la liste des résultats, Enter va au fichier, F3 le montre et F4 l'édite. **F5 met tous les résultats dans un
@@ -361,22 +390,27 @@ Ouvrez un dossier dans chaque panneau, et choisissez dans le menu *Commandes*.
 Le dernier est le moyen de contrôler une sauvegarde. Il fonctionne aussi par SSH : l'autre ordinateur calcule lui-même
 les sommes de contrôle, donc les fichiers ne voyagent pas. Enter dans la liste va au fichier.
 
-**Synchroniser les dossiers** rend deux dossiers locaux identiques. Choisissez le sens : les deux, où le fichier le plus
-récent gagne, ou un miroir d'un côté vers l'autre. Un miroir supprime aussi ce qui n'existe que de l'autre côté. Vous
-voyez ensuite tout le plan, et rien ne se passe avant votre accord :
+**Synchroniser les dossiers** rend identiques les fichiers de deux dossiers locaux, avec tous les sous-dossiers.
+Choisissez le sens : les deux, où le fichier le plus récent gagne, ou un miroir d'un côté vers l'autre. Un miroir
+supprime aussi ce qui n'existe que de l'autre côté. QC peut aussi comparer le contenu au lieu des dates, et inclure les
+fichiers cachés. Vous voyez ensuite tout le plan, et rien ne se passe avant votre accord :
 
 | Touche | Action |
 |---|---|
 | Space, ← ou → | changer le sens pour ce fichier |
 | - | l'ignorer |
-| Del | le supprimer |
+| Del | le supprimer, s'il n'existe que d'un côté |
 | F3 | montrer la différence |
 | Enter | exécuter le plan |
 
-Les fichiers supprimés vont à la corbeille.
+Un fichier marqué **≠** diffère, mais aucun des deux côtés n'est plus récent. Rien ne lui arrive tant que vous n'avez
+pas choisi un sens.
 
-**Comparer les fichiers** montre la différence entre deux fichiers sélectionnés, ou entre les fichiers sous le curseur des
-deux panneaux.
+Les fichiers supprimés vont à la corbeille, mais pas les fichiers écrasés. Les dossiers vides ne sont pas copiés, et les
+dossiers ne sont jamais supprimés.
+
+**Comparer les fichiers** montre la différence entre deux fichiers sélectionnés, ou entre les fichiers sous le curseur
+des deux panneaux. Avec de très gros fichiers, cela peut durer longtemps, et Esc ne l'arrête pas.
 
 ## Renommer beaucoup de fichiers
 
@@ -398,8 +432,9 @@ Quelques exemples :
 | `ma_vieille_chanson.mp3` → `ma vieille chanson.mp3` | `[N].[E]` | `_` → une espace |
 | `notes.txt` → `2026-05-01 notes.txt` | `[D] [N].[E]` | |
 
-Vous pouvez aussi passer les lettres en minuscules, en majuscules ou avec une première majuscule. *Aperçu* montre d'abord
-tous les anciens et nouveaux noms. Enter renomme alors, Esc revient pour corriger, et Ctrl+Z annule tout ensuite.
+Vous pouvez aussi passer les lettres en minuscules, en majuscules ou avec une première majuscule. *Aperçu* montre
+d'abord tous les anciens et nouveaux noms. Enter renomme alors, Esc revient pour corriger, et Ctrl+Z annule tout
+ensuite. Si un fichier ne peut pas être renommé, tous gardent leur ancien nom.
 
 ## Git
 
@@ -424,6 +459,11 @@ Dans un dépôt git, chaque fichier montre son état à côté de son nom :
 | C | écrire un message et faire le commit |
 | L | historique |
 
+Cet écran a quelques signes de plus : **-** est un fichier supprimé, **R** un fichier renommé, et **±** un fichier
+modifié à nouveau après que vous l'avez choisi. En cas de conflit (**!**), vous ne pouvez ni tout choisir ni faire de
+commit : résolvez d'abord les conflits, puis appuyez sur Space sur chaque fichier. Un commit exécute aussi les hooks du
+dépôt.
+
 QC ne fait jamais de push ni de pull : utilisez pour cela la ligne de commande. Dans un dépôt qui apporte ses propres
 programmes (*filters*), l'écran reste fermé par sécurité, car il suffirait de regarder pour les exécuter.
 
@@ -431,14 +471,16 @@ programmes (*filters*), l'écran reste fermé par sécurité, car il suffirait d
 
 Dans le menu *Commandes* :
 
-- **Utilisation du disque** montre ce qui prend de la place, le plus gros d'abord. Enter descend, F5 ouvre le dossier dans
-  le panneau.
+- **Utilisation du disque** montre ce qui prend de la place, le plus gros d'abord. Enter descend, et F5 ouvre dans le
+  panneau le dossier dont vous voyez le contenu.
 - **Fichiers en double** compare les contenus, pas les noms. Le résultat arrive dans un panneau, où toutes les copies sauf la
   première sont sélectionnées. Vérifiez-le avant d'appuyer sur F8.
 
 Dans le menu *Fichiers* :
 
-- **Attributs** (Ctrl+A) : droits, propriétaire et heure, aussi pour tout ce qui est dans les sous-dossiers.
+- **Attributs** (Ctrl+A) : droits, propriétaire et heure, aussi pour tout ce qui est dans les sous-dossiers. Avec
+  plusieurs fichiers, vous voyez les valeurs du premier. Valider sans rien changer donne ses droits à tous. Si vous ne
+  changez que le propriétaire ou l'heure, les droits restent tels quels.
 - **Créer un lien**, symbolique ou physique.
 - **Découper** et **Assembler** : couper un gros fichier en parties, et les réunir.
 - **Somme de contrôle** : SHA-256, SHA-1, MD5, SHA-512 ou BLAKE2.
@@ -454,9 +496,10 @@ processeur, mémoire, nom ou numéro. Del arrête celui qui est choisi, après u
 
 **Réseau** montre la vitesse, les adresses et les connexions, et les ports ouverts. ← et → choisissent une connexion réseau.
 
-**Services et journal** liste les services systemd, ceux en échec en haut. La moitié inférieure montre le journal du service
-choisi. Enter ouvre tout le journal, et E montre toutes les erreurs depuis le démarrage de l'ordinateur. Certains
-journaux ne sont visibles que pour les administrateurs.
+**Services et journal** liste les services systemd, ceux en échec en haut. La moitié inférieure montre le journal du
+service choisi. Enter ouvre son journal depuis le démarrage de l'ordinateur, et E montre toutes les erreurs depuis ce
+moment. Les deux montrent au plus les 5000 dernières lignes. La lecture peut prendre un moment, et Esc ne l'arrête pas.
+Certains journaux ne sont visibles que pour les administrateurs.
 
 ![Services et journal](../services.png)
 
@@ -471,12 +514,14 @@ lancement de QC avec chaque terminal.
 **Thème de couleurs :** bleu Norton, nuit, clair, Commodore 64, noir et blanc, un écran vert ou ambre, contraste élevé sur
 fond noir, et deux pour le daltonisme : rouge-vert et bleu-jaune.
 
-**Langue :** anglais, néerlandais, frison, gronings, espagnol (aussi pour l'Argentine), français, allemand, italien, portugais (aussi
-pour le Brésil), polonais, turc, indonésien, vietnamien, russe, ukrainien, chinois, japonais, coréen, hindi, arabe et klingon. Après le changement, vous pouvez garder la nouvelle langue ou
-revenir en arrière. L'arabe dépend de la façon dont votre terminal gère le texte de droite à gauche.
+**Langue :** anglais, néerlandais, frison, gronings, espagnol (aussi pour l'Argentine), français, allemand, italien,
+portugais (aussi pour le Brésil), polonais, turc, indonésien, vietnamien, russe, ukrainien, chinois, japonais, coréen,
+hindi, arabe et klingon. Après le changement, vous pouvez garder la nouvelle langue ou revenir en arrière. L'arabe
+dépend de la façon dont votre terminal gère le texte de droite à gauche. Le klingon n'a pas de mots pour beaucoup de
+termes informatiques : certains sont donc décrits, et d'autres restent en anglais.
 
-**Économiseur d'écran :** un ciel étoilé ou la vitesse de distorsion, après un nombre de minutes que vous choisissez. Shift+F9
-le lance tout de suite.
+**Économiseur d'écran :** un ciel étoilé, la vitesse de distorsion ou les deux en alternance. Il démarre après 5 minutes
+sans touche ; vous pouvez changer ce délai ou désactiver l'économiseur. Shift+F9 le lance tout de suite.
 
 ![Économiseur d'écran](../screensaver.png)
 
@@ -498,17 +543,22 @@ p  Réduire l'image
 | `%f` | le fichier sous le curseur |
 | `%s` | tous les fichiers sélectionnés |
 | `%d` | ce dossier |
-| `%F` et `%D` | les mêmes codes de fichier et de dossier, pour l'autre panneau |
+| `%F` | le fichier sous le curseur de l'autre panneau, avec son chemin complet |
+| `%D` | le dossier de l'autre panneau |
 | `%{question}` | votre réponse à une question |
 | `%%` | un signe pour cent |
 
-Les noms sont protégés automatiquement, donc les espaces ne posent pas de problème. Ne mettez pas vous-même de guillemets
-autour des codes.
+Les noms sont protégés automatiquement, donc les espaces ne posent pas de problème. Ne mettez pas vous-même de
+guillemets autour des codes. Les commandes ne s'exécutent que si le panneau actif montre un dossier de votre propre
+ordinateur, et pas en mode root.
 
 ## Associations de fichiers
 
-Enter ouvre un fichier avec le programme de votre bureau, ou dans la visionneuse si c'est du texte. Pour choisir un autre
-programme, utilisez *Options › Modifier les associations* :
+Enter ouvre un fichier avec le programme de votre bureau, ou dans la visionneuse si c'est du texte. **Un programme ou un
+script exécutable est lancé** : utilisez F3 si vous voulez seulement le regarder. Les archives s'ouvrent comme un
+dossier.
+
+Pour choisir un autre programme pour un type de fichier, utilisez *Options › Modifier les associations* :
 
 ```
 *.pdf = okular %f &

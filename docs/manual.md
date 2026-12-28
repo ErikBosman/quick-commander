@@ -89,7 +89,7 @@ free space on the disk.
 | Tree | the folders as a tree; Enter opens one in the other panel |
 | Quick view | the contents of the file in the other panel, while you walk through the list (Ctrl+Q) |
 
-*Full* leaves out the date and time when the window is less than 84 columns wide, and *Long* shows the
+*Full* leaves out the date and time when the terminal is less than 84 columns wide, and *Long* shows the
 owner from 120 columns on. A panel on its own (Ctrl+P) has more room.
 
 Choose *Info*, *Tree* or *Quick view* again to get the files back.
@@ -458,8 +458,8 @@ In the *Commands* menu:
 In the *Files* menu:
 
 - **Attributes** (Ctrl+A): permissions, owner and time, also for everything in subfolders. With several
-  files you see the values of the first one. Pressing OK without a change gives all of them its
-  permissions. If you only change the owner or the time, the permissions stay as they are.
+  files you see the values of the first one. Pressing OK without a change gives all of them the
+  permissions of the first one. If you only change the owner or the time, the permissions stay as they are.
 - **Create link**, symbolic or hard.
 - **Split** and **Join**: cut a large file into parts, and put them together again.
 - **Checksum**: SHA-256, SHA-1, MD5, SHA-512 or BLAKE2.

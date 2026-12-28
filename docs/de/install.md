@@ -58,13 +58,18 @@ Nur ausprobieren? `./qc` im heruntergeladenen Ordner startet es ohne Installatio
 
 | Programm | Was es bringt | Übliches Paket |
 |---|---|---|
-| `7z` | 7z, rar, iso, rpm, deb, cab und mehr öffnen | `7zip` |
+| `7z` | 7z, rar, iso, rpm, deb, cab und mehr öffnen, und 7z-Dateien erstellen | `7zip` |
 | `git` | Zeichen bei geänderten Dateien und der Git-Bildschirm | `git` |
 | `ssh` | Ordner auf anderen Computern | `openssh-client` oder `openssh-clients` |
 | `udisksctl` | USB-Sticks einhängen und sicher entfernen | `udisks2` |
 | `wl-copy` | die Zwischenablage des Systems im Editor, unter Wayland | `wl-clipboard` |
-| `xclip` | dasselbe unter X11 | `xclip` |
+| `xclip` | unter X11: Was du im Editor kopierst, kommt in die Zwischenablage des Systems | `xclip` |
+| `xdg-open` | Dateien mit den Programmen deines Desktops öffnen | `xdg-utils` |
 | `sudo` | als root weitermachen, wo du nicht schreiben darfst | `sudo` |
+
+Unter X11 fügt Ctrl+V im Editor nur ein, was du in QC kopiert hast. Für Text aus einem anderen Programm nimmst
+du die Taste, mit der dein Terminal einfügt. Die meisten Desktops haben `xdg-open` schon, darum steht es nicht
+in den Befehlen unten.
 
 Der Bildschirm *Dienste und Protokoll* braucht systemd. Zip- und tar-Dateien gehen ohne weiteres Programm.
 
@@ -72,8 +77,8 @@ Wayland oder X11? `echo $XDG_SESSION_TYPE` sagt es dir.
 
 ## Deine Distribution
 
-Jeder Block installiert Python und alle optionalen Programme. Lass weg, was du nicht willst, und mache dann
-bei [Kurz gesagt](#kurz-gesagt) weiter.
+Jeder Block installiert Python und die optionalen Programme. Lass weg, was du nicht willst, und mache dann bei
+[Kurz gesagt](#kurz-gesagt) weiter.
 
 ### Fedora
 
@@ -248,6 +253,9 @@ Aktualisieren, im geklonten Ordner. Deine Einstellungen bleiben:
 git pull
 ./install.sh
 ```
+
+Das Skript merkt sich `PREFIX` und `PYTHON` nicht. Hast du mit einem davon installiert? Dann gib es beim
+Aktualisieren wieder an, zum Beispiel `PYTHON="$(uv python find 3.13)" ./install.sh`.
 
 Entfernen:
 

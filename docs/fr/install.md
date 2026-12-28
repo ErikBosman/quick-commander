@@ -59,13 +59,18 @@ Vous voulez seulement l'essayer ? `./qc` dans le dossier téléchargé le lance 
 
 | Programme | Ce qu'il apporte | Paquet habituel |
 |---|---|---|
-| `7z` | ouvrir 7z, rar, iso, rpm, deb, cab et d'autres | `7zip` |
+| `7z` | ouvrir 7z, rar, iso, rpm, deb, cab et d'autres, et créer des fichiers 7z | `7zip` |
 | `git` | des marques pour les fichiers modifiés, et l'écran Git | `git` |
 | `ssh` | les dossiers d'autres ordinateurs | `openssh-client` ou `openssh-clients` |
 | `udisksctl` | monter et retirer les clés USB en sécurité | `udisks2` |
 | `wl-copy` | le presse-papiers du système dans l'éditeur, sous Wayland | `wl-clipboard` |
-| `xclip` | la même chose, sous X11 | `xclip` |
+| `xclip` | sous X11 : ce que vous copiez dans l'éditeur va dans le presse-papiers du système | `xclip` |
+| `xdg-open` | ouvrir les fichiers avec les programmes de votre bureau | `xdg-utils` |
 | `sudo` | continuer en root là où vous n'avez pas le droit d'écrire | `sudo` |
+
+Sous X11, Ctrl+V dans l'éditeur ne colle que ce que vous avez copié dans QC. Pour du texte d'un autre
+programme, utilisez la touche de votre terminal pour coller. La plupart des bureaux ont déjà `xdg-open` : il
+n'est donc pas dans les commandes ci-dessous.
 
 L'écran *Services et journal* a besoin de systemd. Les fichiers zip et tar fonctionnent sans autre
 programme.
@@ -74,8 +79,8 @@ Wayland ou X11 ? `echo $XDG_SESSION_TYPE` vous le dit.
 
 ## Votre distribution
 
-Chaque bloc installe Python et tous les programmes facultatifs. Retirez ce dont vous ne voulez pas,
-puis suivez [En bref](#en-bref).
+Chaque bloc installe Python et les programmes facultatifs. Retirez ce dont vous ne voulez pas, puis suivez
+[En bref](#en-bref).
 
 ### Fedora
 
@@ -254,6 +259,9 @@ Mettre à jour, dans le dossier que vous avez cloné. Vos réglages restent :
 git pull
 ./install.sh
 ```
+
+Le script ne retient ni `PREFIX` ni `PYTHON`. Vous avez installé avec l'un des deux ? Alors redonnez-le à
+chaque mise à jour, par exemple `PYTHON="$(uv python find 3.13)" ./install.sh`.
 
 Désinstaller :
 
