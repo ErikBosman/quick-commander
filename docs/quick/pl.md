@@ -65,7 +65,7 @@ Mysz też działa: kliknięcie, podwójne kliknięcie, aby otworzyć, prawy przy
   rozpakowuje.
 - **Pendrive'y:** Alt+F1 pokazuje dyski. Enter otwiera pendrive, a Del bezpiecznie go usuwa.
 - **Inne komputery:** wybierz *Połączenie SSH…* na tej samej liście.
-- **Polecenia:** po prostu pisz, a Enter wykona polecenie w tym katalogu. `? disk` szuka przykładów.
+- **Polecenia:** po prostu pisz, a Enter wykona polecenie w tym katalogu. `? dysk` szuka przykładów.
 - **Root:** Ctrl+X włącza i wyłącza tryb root. Uważaj w nim: możesz uszkodzić system.
 
 ## Ustawienia

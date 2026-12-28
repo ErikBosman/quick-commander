@@ -65,7 +65,7 @@ F5, y Esc 0 es F10.
 - **Memorias USB:** Alt+F1 muestra los discos. Intro abre una memoria, y Supr la extrae con
   seguridad.
 - **Otros equipos:** elige *Conexión SSH…* en esa misma lista.
-- **Órdenes:** simplemente escribe, e Intro ejecuta la orden en esta carpeta. `? disk` busca
+- **Órdenes:** simplemente escribe, e Intro ejecuta la orden en esta carpeta. `? disco` busca
   ejemplos.
 - **Root:** Ctrl+X activa y desactiva el modo root. Ten cuidado ahí: puedes dañar el sistema.
 

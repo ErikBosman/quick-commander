@@ -65,7 +65,7 @@ un chiffre : Esc 5 correspond à F5, et Esc 0 à F10.
 - **Clés USB :** Alt+F1 affiche les disques. Enter ouvre une clé, et Del la retire en toute
   sécurité.
 - **Autres ordinateurs :** choisissez *Connexion SSH…* dans cette même liste.
-- **Commandes :** tapez simplement, et Enter exécute la commande dans ce dossier. `? disk` cherche
+- **Commandes :** tapez simplement, et Enter exécute la commande dans ce dossier. `? disque` cherche
   des exemples.
 - **Root :** Ctrl+X active et désactive le mode root. Soyez prudent : vous pouvez endommager le
   système.

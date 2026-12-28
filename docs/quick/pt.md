@@ -64,7 +64,7 @@ algarismo: Esc 5 é F5, e Esc 0 é F10.
   extrai-os.
 - **Pens USB:** Alt+F1 mostra os discos. Enter abre uma pen, e Del remove-a com segurança.
 - **Outros computadores:** escolha *Ligação SSH…* nessa mesma lista.
-- **Comandos:** basta escrever, e Enter executa o comando nesta pasta. `? disk` procura exemplos.
+- **Comandos:** basta escrever, e Enter executa o comando nesta pasta. `? disco` procura exemplos.
 - **Root:** Ctrl+X ativa e desativa o modo root. Tenha cuidado aí: pode danificar o sistema.
 
 ## Definições

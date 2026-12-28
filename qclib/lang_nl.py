@@ -298,7 +298,7 @@ TEXT = {
     "Enter go to   Ins add this folder   Del remove": "Enter ga naar   Ins deze map toevoegen   Del verwijderen",
     "Visited folders": "Bezochte mappen",
     "Command history": "Opdrachtgeschiedenis",
-    "Enter puts it on the command line": "Enter zet op de opdrachtregel",
+    "Enter puts it on the command line": "Enter zet het op de opdrachtregel",
     "Folder tree — type to search, Enter goes there": "Mappenboom — typ om te zoeken, Enter gaat erheen",
     "Filter": "Filter",
     "Show only (e.g. *.py;*.md, empty = all):": "Toon alleen (bv. *.py;*.md, leeg = alles):",

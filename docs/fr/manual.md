@@ -77,7 +77,8 @@ Les images de ce manuel montrent la version anglaise.
 
 ## Les noms des touches
 
-QC et ce manuel écrivent les touches comme sur un clavier anglais. Sur un clavier français :
+Ce manuel, les menus de QC et l'aide (F1) écrivent les touches comme sur un clavier anglais. En bas de certaines
+fenêtres, QC utilise les noms français. Voici les deux :
 
 | Ici | Sur votre clavier |
 |---|---|

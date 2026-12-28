@@ -520,7 +520,7 @@ TEXT = {
     "Show the differences between two files": "De verschillen tussen twij bestaanden zain loaten",
     "Show which programs listen on the network": "Zain loaten welke programma's op t netwaark luustern",
     "Size of everything in this folder": "Grootte van ales in dizze map",
-    "Start QC when a terminal opens": "QC starten as n terminal open gaait",
+    "Start QC when a terminal opens": "QC starten as n terminal opengaait",
     "State": "Stoatus",
     "Status of a service": "Stoatus van n dainst",
     "Stop a program by name": "n Programma op noam stoppen",

@@ -2,8 +2,7 @@
 
 [English](en.md) · **Nederlands** · [Frysk](fy.md) · [Grunnegs](gos.md) · [Español](es.md) · [Español (Argentina)](es_AR.md) · [Français](fr.md) · [Deutsch](de.md) · [Italiano](it.md) · [Português](pt.md) · [Português (Brasil)](pt_BR.md) · [Polski](pl.md) · [Türkçe](tr.md) · [Bahasa Indonesia](id.md) · [Tiếng Việt](vi.md) · [Русский](ru.md) · [Українська](uk.md) · [中文](zh.md) · [日本語](ja.md) · [한국어](ko.md) · [हिन्दी](hi.md) · [العربية](ar.md)
 
-De hoofdzaken op één pagina. Al het andere staat in de [volledige handleiding](../manual.md) (in het
-Engels).
+De hoofdzaken op één pagina. Al het andere staat in de [volledige handleiding](../nl/manual.md).
 
 ![Twee panelen](../panels.png)
 
@@ -65,7 +64,7 @@ cijfer: Esc 5 is F5, en Esc 0 is F10.
   ze uit.
 - **USB-sticks:** Alt+F1 toont de schijven. Enter opent een stick, en Del verwijdert hem veilig.
 - **Andere computers:** kies *SSH-verbinding…* in diezelfde lijst.
-- **Opdrachten:** typ gewoon, en Enter voert de opdracht uit in deze map. `? disk` zoekt
+- **Opdrachten:** typ gewoon, en Enter voert de opdracht uit in deze map. `? schijf` zoekt
   voorbeelden.
 - **Root:** Ctrl+X zet de rootmodus aan en uit. Wees daar voorzichtig: je kunt het systeem
   beschadigen.

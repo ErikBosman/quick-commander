@@ -592,7 +592,7 @@ TEXT = {
     "This repository brings its own programs (filters). Use git itself here.": "이 저장소에는 자체 프로그램(필터)이 있습니다. 여기서는 git을 직접 사용하세요.",
     "This whole folder is new.": "이 폴더 전체가 새 폴더입니다.",
     "Undo": "실행 취소",
-    "Undo deleting, moving or renaming": "삭제, 이동, 이름 변경 취소",
+    "Undo deleting, moving or renaming": "삭제, 이동, 이름 바꾸기 실행 취소",
     "Waiting for the task before this one": "이전 작업을 기다리는 중",
     "You can take out the disk now.": "이제 디스크를 빼도 됩니다.",
     "different": "다름",

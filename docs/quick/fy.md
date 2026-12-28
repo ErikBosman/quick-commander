@@ -2,7 +2,7 @@
 
 [English](en.md) · [Nederlands](nl.md) · **Frysk** · [Grunnegs](gos.md) · [Español](es.md) · [Español (Argentina)](es_AR.md) · [Français](fr.md) · [Deutsch](de.md) · [Italiano](it.md) · [Português](pt.md) · [Português (Brasil)](pt_BR.md) · [Polski](pl.md) · [Türkçe](tr.md) · [Bahasa Indonesia](id.md) · [Tiếng Việt](vi.md) · [Русский](ru.md) · [Українська](uk.md) · [中文](zh.md) · [日本語](ja.md) · [한국어](ko.md) · [हिन्दी](hi.md) · [العربية](ar.md)
 
-De haadsaken op ien side. Al it oare stiet yn de [folsleine hantlieding](../manual.md) (yn it Ingelsk).
+De haadsaken op ien side. Al it oare stiet yn de [folsleine hantlieding](../nl/manual.md) (yn it Nederlânsk).
 
 ![Twa panielen](../panels.png)
 
@@ -62,7 +62,7 @@ en Esc 0 is F10.
 - **Argiven:** Enter iepenet in zip, tar of 7z lykas in map. Alt+F5 pakt triemmen yn en Alt+F6 pakt se út.
 - **USB-sticks:** Alt+F1 lit de skiven sjen. Enter iepenet in stick, en Del hellet dy feilich fuort.
 - **Oare kompjûters:** kies *SSH-ferbining…* yn deselde list.
-- **Opdrachten:** typ gewoan, en Enter fiert de opdracht yn dizze map út. `? disk` siket foarbylden.
+- **Opdrachten:** typ gewoan, en Enter fiert de opdracht yn dizze map út. `? skiif` siket foarbylden.
 - **Root:** Ctrl+X set de rootmodus oan en út. Wês dêr foarsichtich: jo kinne it systeem skansearje.
 
 ## Ynstellingen

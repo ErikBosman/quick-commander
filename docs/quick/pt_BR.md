@@ -64,7 +64,7 @@ dígito: Esc 5 é F5, e Esc 0 é F10.
   Alt+F6 os descompacta.
 - **Pendrives:** Alt+F1 mostra os discos. Enter abre um pendrive, e Del o remove com segurança.
 - **Outros computadores:** escolha *Conexão SSH…* nessa mesma lista.
-- **Comandos:** basta digitar, e Enter executa o comando nesta pasta. `? disk` busca exemplos.
+- **Comandos:** basta digitar, e Enter executa o comando nesta pasta. `? disco` busca exemplos.
 - **Root:** Ctrl+X ativa e desativa o modo root. Tenha cuidado ali: você pode danificar o sistema.
 
 ## Configurações

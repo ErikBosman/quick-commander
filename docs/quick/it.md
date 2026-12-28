@@ -66,7 +66,7 @@ Esc 0 è F10.
 - **Chiavette USB:** Alt+F1 mostra i dischi. Enter apre una chiavetta, e Del la rimuove in
   sicurezza.
 - **Altri computer:** scegli *Connessione SSH…* nello stesso elenco.
-- **Comandi:** basta digitare, ed Enter esegue il comando in questa cartella. `? disk` cerca esempi.
+- **Comandi:** basta digitare, ed Enter esegue il comando in questa cartella. `? disco` cerca esempi.
 - **Root:** Ctrl+X attiva e disattiva la modalità root. Lì fai attenzione: puoi danneggiare il
   sistema.
 

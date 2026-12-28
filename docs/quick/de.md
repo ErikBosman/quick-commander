@@ -64,7 +64,7 @@ Ziffer: Esc 5 ist F5, und Esc 0 ist F10.
   entpackt sie.
 - **USB-Sticks:** Alt+F1 zeigt die Laufwerke. Enter öffnet einen Stick, und Del entfernt ihn sicher.
 - **Andere Computer:** Wähle *SSH-Verbindung…* in derselben Liste.
-- **Befehle:** Tippe einfach los, und Enter führt den Befehl in diesem Ordner aus. `? disk` sucht
+- **Befehle:** Tippe einfach los, und Enter führt den Befehl in diesem Ordner aus. `? laufwerk` sucht
   Beispiele.
 - **Root:** Ctrl+X schaltet den Root-Modus ein und aus. Sei dort vorsichtig: Du kannst das System
   beschädigen.

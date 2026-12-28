@@ -64,7 +64,7 @@ Esc 5 es F5, y Esc 0 es F10.
   archivos y Alt+F6 los extrae.
 - **Pendrives:** Alt+F1 muestra los discos. Enter abre un pendrive, y Supr lo quita de forma segura.
 - **Otras computadoras:** elegí *Conexión SSH…* en esa misma lista.
-- **Comandos:** simplemente escribí, y Enter ejecuta el comando en esta carpeta. `? disk` busca
+- **Comandos:** simplemente escribí, y Enter ejecuta el comando en esta carpeta. `? disco` busca
   ejemplos.
 - **Root:** Ctrl+X activa y desactiva el modo root. Tené cuidado ahí: podés dañar el sistema.
 

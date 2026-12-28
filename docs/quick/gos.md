@@ -2,7 +2,7 @@
 
 [English](en.md) · [Nederlands](nl.md) · [Frysk](fy.md) · **Grunnegs** · [Español](es.md) · [Español (Argentina)](es_AR.md) · [Français](fr.md) · [Deutsch](de.md) · [Italiano](it.md) · [Português](pt.md) · [Português (Brasil)](pt_BR.md) · [Polski](pl.md) · [Türkçe](tr.md) · [Bahasa Indonesia](id.md) · [Tiếng Việt](vi.md) · [Русский](ru.md) · [Українська](uk.md) · [中文](zh.md) · [日本語](ja.md) · [한국어](ko.md) · [हिन्दी](hi.md) · [العربية](ar.md)
 
-De heufdzoaken op ain ziede. Ales aans staait in de [volledege handlaaiden](../manual.md) (in t Engels).
+De heufdzoaken op ain ziede. Ales aans staait in de [volledege handlaaiden](../nl/manual.md) (in t Nederlands).
 
 ![Twij panelen](../panels.png)
 
@@ -62,7 +62,7 @@ en Esc 0 is F10.
 - **Archieven:** Enter opent n zip, tar of 7z as n map. Alt+F5 pakt bestaanden in en Alt+F6 pakt ze oet.
 - **USB-sticks:** Alt+F1 let de schieven zain. Enter opent n stick, en Del haalt hom der vaaileg oet.
 - **Aandere computers:** kais *SSH-verbinding…* in dezulfde lieste.
-- **Opdrachten:** typ gewoon, en Enter vouert de opdracht in dizze map oet. `? disk` zöcht veurbeelden.
+- **Opdrachten:** typ gewoon, en Enter vouert de opdracht in dizze map oet. `? schief` zöcht veurbeelden.
 - **Root:** Ctrl+X zet de rootmodus aan en oet. Wees doar veurzichteg: ie kinnen t systeem kepotmoaken.
 
 ## Instellingen

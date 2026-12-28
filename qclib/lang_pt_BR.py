@@ -537,7 +537,7 @@ TEXT = {
     "sudo did not give permission": "o sudo não deu permissão",
     "virtual": "virtual",
     "Root mode": "Modo root",
-    "As root you can change or delete anything on this computer, even what the system needs. Deleting skips the trash and is permanent.": "Como root você pode alterar ou excluir qualquer coisa neste computador, até o que o sistema precisa. O que for excluído não vai para a lixeira: é definitivo.",
+    "As root you can change or delete anything on this computer, even what the system needs. Deleting skips the trash and is permanent.": "Como root você pode alterar ou excluir qualquer coisa neste computador, até aquilo de que o sistema precisa. O que for excluído não vai para a lixeira: é definitivo.",
     "Continue as root (sudo)?": "Continuar como root (sudo)?",
     "A normal user is not allowed to do this here.": "Um usuário comum não tem permissão para fazer isso aqui.",
     "Check afterwards (compare with the source)": "Verificar depois (comparar com a origem)",

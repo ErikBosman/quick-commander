@@ -64,7 +64,7 @@ nhấn một chữ số: Esc 5 là F5, và Esc 0 là F10.
 - **Kho nén:** Enter mở tệp zip, tar hoặc 7z như một thư mục. Alt+F5 nén tệp và Alt+F6 giải nén.
 - **USB:** Alt+F1 hiện các đĩa. Enter mở một USB, và Del gỡ nó an toàn.
 - **Máy tính khác:** chọn *Kết nối SSH…* trong cùng danh sách đó.
-- **Lệnh:** cứ gõ, và Enter chạy lệnh trong thư mục này. `? disk` tìm ví dụ.
+- **Lệnh:** cứ gõ, và Enter chạy lệnh trong thư mục này. `? đĩa` tìm ví dụ.
 - **Root:** Ctrl+X bật và tắt chế độ root. Hãy cẩn thận khi ở đó: bạn có thể làm hỏng hệ thống.
 
 ## Tùy chỉnh
