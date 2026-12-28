@@ -1025,24 +1025,22 @@ class Themes(unittest.TestCase):
                         self.assertGreater(d, 20, (theme, kind, a, b))
 
 
-def key_tables(lang="en", main="Main screen"):
-    """The help texts as Markdown, for the manual in this language. main: heading of the first table.
+def key_tables():
+    """The help texts as Markdown, for the manual.
 
     After changing help.py, paste the new result between the two marks in the manual.
     A * would start bold text, so it gets a backslash; chr(92) is that backslash.
     """
     from qclib import help
 
-    i18n.use(lang)
-    T, out = i18n.T, ""
+    out = ""
     for title, rows in (help.MAIN, help.VIEWER, help.EDITOR):
-        out += f"\n### {main if title == 'QUICKCOMMANDER' else T(title).capitalize()}\n"
+        out += f"\n### {'Main screen' if title == 'QUICKCOMMANDER' else title.capitalize()}\n"
         for r in rows:
             if isinstance(r, str):
-                out += f"\n| {T(r)} | |\n|---|---|\n"
+                out += f"\n| {r} | |\n|---|---|\n"
             elif r[0]:
-                out += f"| {r[0].replace('*', chr(92) + '*')} | {T(r[1])} |\n"
-    i18n.use("en")
+                out += f"| {r[0].replace('*', chr(92) + '*')} | {r[1]} |\n"
     return out + "\n"
 
 
@@ -1050,23 +1048,7 @@ class Docs(unittest.TestCase):
     """The documentation in the repository."""
 
     ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    # The manual in each language with a complete list of keys, and the heading of its first table.
-    MANUALS = {
-        "en": ("docs", "Main screen"),
-        "fr": ("docs/fr", "Écran principal"),
-        "de": ("docs/de", "Hauptbildschirm"),
-        "nl": ("docs/nl", "Hoofdscherm"),
-    }
-    # Folders with a manual and an installation page. Dutch has only the manual.
-    FOLDERS = ("docs", "docs/fr", "docs/de")
-    # The guide of one page, in every language of the program.
-    GUIDES = {code: f"docs/quick/{code}.md" for code in i18n.LANGUAGES}
-    PAGES = (
-        "README.md",
-        "docs/nl/manual.md",
-        *(f"{d}/{page}.md" for d in FOLDERS for page in ("install", "manual")),
-        *GUIDES.values(),
-    )
+    PAGES = ("README.md", "docs/install.md", "docs/manual.md", "docs/quick/en.md")
 
     def text(self, page):
         """Contents of a page."""
@@ -1074,41 +1056,18 @@ class Docs(unittest.TestCase):
             return f.read()
 
     def test_keys(self):
-        """The manuals show the same keys as F1, each in its own language."""
-        for lang, (folder, main) in self.MANUALS.items():
-            self.assertIn(key_tables(lang, main), self.text(folder + "/manual.md"), lang)
+        """The manual shows the same keys as F1."""
+        self.assertIn(key_tables(), self.text("docs/manual.md"))
 
-    def test_commands(self):
-        """A translated installation page has exactly the same commands as the English one."""
-        blocks = lambda page: re.findall(r"```(?:sh|nix)\n(.*?)```", self.text(page), re.S)
-        english = blocks("docs/install.md")
-        for folder in self.FOLDERS[1:]:
-            self.assertEqual(blocks(folder + "/install.md"), english, folder)
-
-    def test_guides(self):
-        """The quick guides have the same commands and keys, link to all others, and name the menus as QC does.
-
-        Compared with the English one: the blocks with commands, everything between backquotes, and the
-        number of rows in the tables. The word in the example "? disk" is translated, because QC looks in the
-        translated descriptions; it must find something there.
-        """
+    def test_guide(self):
+        """The quick guide names the menus as QC does, and its example "? word" finds something."""
         from qclib import commands
 
-        code = lambda t: (re.findall(r"^```sh\n(.*?)^```", t, re.S | re.M), sorted(re.findall(r"(?<!`)`[^`\n]+`", t)))
-        keys = lambda t: len(re.findall(r"^\| .* \|$", t, re.M))
-        english = self.text(self.GUIDES["en"])
-        self.addCleanup(i18n.use, "en")
-        for lang, page in self.GUIDES.items():
-            text = self.text(page)
-            i18n.use(lang)
-            word = re.search(r"`\? ([^`]+)`", text)[1]
-            self.assertTrue(any(word in f"{c} {i18n.T(d)}".lower() for c, d in commands.COMMANDS), page)
-            text = text.replace(f"`? {word}`", "`? disk`")
-            self.assertEqual((code(text), keys(text)), (code(english), keys(english)), page)
-            line = " · ".join(f"**{n}**" if c == lang else f"[{n}]({c}.md)" for c, n in i18n.LANGUAGES.items())
-            self.assertIn(line, text, page)
-            for name in ("Options", "Language…", "SSH connection…"):
-                self.assertIn(i18n.T(name), " ".join(text.split()), page)  # a name can be split over two lines
+        text = self.text("docs/quick/en.md")
+        word = re.search(r"`\? ([^`]+)`", text)[1]
+        self.assertTrue(any(word in f"{c} {d}".lower() for c, d in commands.COMMANDS))
+        for name in ("Options", "Language…", "SSH connection…"):
+            self.assertIn(name, " ".join(text.split()))  # a name can be split over two lines
 
     def test_links(self):
         """Every link and picture inside the documentation leads somewhere, also to the right heading."""

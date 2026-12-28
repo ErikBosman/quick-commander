@@ -2,8 +2,6 @@
 
 [README](../README.md) · [Install](install.md) · **Manual**
 
-**English** · [Nederlands](nl/manual.md) · [Français](fr/manual.md) · [Deutsch](de/manual.md)
-
 **Start here**
 - [The first five minutes](#the-first-five-minutes)
 - [The screen](#the-screen)

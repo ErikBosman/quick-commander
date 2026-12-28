@@ -5,13 +5,8 @@ Commanders, with today's extras: archives and other computers as folders, undo, 
 sticks, and live system screens. In 22 languages, with only Python as a requirement.
 
 **[Install](docs/install.md)** · **[Manual](docs/manual.md)** ·
+[Quick guide on one page](docs/quick/en.md) ·
 [All keys](docs/manual.md#all-keys) · [Report a problem](https://github.com/ErikBosman/quick-commander/issues)
-
-Nederlands: [handleiding](docs/nl/manual.md) ·
-Français : [installation](docs/fr/install.md), [manuel](docs/fr/manual.md) ·
-Deutsch: [Installation](docs/de/install.md), [Handbuch](docs/de/manual.md)
-
-**Quick guide on one page:** [English](docs/quick/en.md) · [Nederlands](docs/quick/nl.md) · [Frysk](docs/quick/fy.md) · [Grunnegs](docs/quick/gos.md) · [Español](docs/quick/es.md) · [Español (Argentina)](docs/quick/es_AR.md) · [Français](docs/quick/fr.md) · [Deutsch](docs/quick/de.md) · [Italiano](docs/quick/it.md) · [Português](docs/quick/pt.md) · [Português (Brasil)](docs/quick/pt_BR.md) · [Polski](docs/quick/pl.md) · [Türkçe](docs/quick/tr.md) · [Bahasa Indonesia](docs/quick/id.md) · [Tiếng Việt](docs/quick/vi.md) · [Русский](docs/quick/ru.md) · [Українська](docs/quick/uk.md) · [中文](docs/quick/zh.md) · [日本語](docs/quick/ja.md) · [한국어](docs/quick/ko.md) · [हिन्दी](docs/quick/hi.md) · [العربية](docs/quick/ar.md)
 
 ![Panels](docs/panels.png)
 

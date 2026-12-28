@@ -18,7 +18,7 @@ and keeps the short labels short. They can't check whether a translation is righ
 were made by AI, and mistakes are possible.
 
 To add a language: make lang_xx.py, and add the code to LANGUAGES and, if needed, to THOUSANDS
-and DATES. The tests also ask for a quick guide, docs/quick/xx.md.
+and DATES. The documentation is in English only.
 """
 
 import importlib
