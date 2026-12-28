@@ -53,4 +53,4 @@ that were filled in in a dialog.
 """
 
 # Shown by `qc --version` and in the About window.
-__version__ = "1.7.0"
+__version__ = "1.8.0"

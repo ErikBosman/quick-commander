@@ -905,7 +905,7 @@ class Rest(Base):
     def test_natural(self):
         """Numbers by value, without a limit to their length."""
         names = ["2", "010", "a2", "a10", "a" + "9" * 5000, "b"]
-        self.assertEqual(sorted(names[::-1], key=natural), names)
+        self.assertEqual(sorted([names[i] for i in (5, 3, 0, 4, 1, 2)], key=natural), names)
 
     def test_rename_mask(self):
         """The codes of the rename mask: counter with zeros, part of the name, lower case, regular expression."""
