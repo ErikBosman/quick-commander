@@ -232,8 +232,8 @@ replace, and uses the system clipboard. The keys are the ones you know: Ctrl+C, 
 Ctrl+Z, and Ctrl+S or F2 to save. F1 shows the rest. It opens files up to 64 MB.
 
 Copying and cutting reach the system clipboard on Wayland and X11, with the programs from the
-[installation page](install.md#what-it-needs). On X11, Ctrl+V only pastes what you copied in QC itself. For
-text from another program, use the paste key of your terminal, often Ctrl+Shift+V.
+[installation page](install.md#what-it-needs). Without those, Ctrl+V only pastes what you
+copied in QC itself. For text from another program, use the paste key of your terminal then, often Ctrl+Shift+V.
 
 Do you prefer your own editor? *Options › Settings* has a switch to let F4 start `$EDITOR`. If `$VISUAL` is
 set too, that one is used.
@@ -388,7 +388,7 @@ Files that are deleted go to the trash, but files that are overwritten do not. E
 copied, and folders are never deleted.
 
 **Compare files** shows the difference between two selected files, or between the files under the
-cursor in both panels. With very large files this can take long, and Esc does not stop it.
+cursor in both panels. With very large files this can take long; Esc stops it.
 
 ## Renaming many files
 
@@ -476,7 +476,7 @@ network connection.
 
 **Services and log** lists the systemd services, with failed ones on top. The lower half shows the log
 of the chosen service. Enter opens its log since the computer started, and E shows all errors since then.
-Both show the last 5000 lines at most. Reading them can take a while, and Esc does not stop it. Some logs
+Both show the last 5000 lines at most. Reading them can take a while; Esc stops it. Some logs
 are only visible for administrators.
 
 ![Services and log](services.png)

@@ -624,7 +624,6 @@ NORTON = {
     "sel": ("yellow", "blue"),  # selected files
     "cur": ("black", "cyan"),  # the cursor bar
     "cursel": ("yellow", "cyan"),  # the cursor bar on a selected file
-    "curoff": ("white", "steel"),  # not used: Panel.style() shows no cursor in the panel that is not active
     "dir": ("white", "blue"),  # folders
     "exec": ("lgreen", "blue"),  # programs; also "added" marks of git
     "link": ("cyan", "blue"),  # symbolic links
@@ -668,7 +667,7 @@ NORTON = {
 }
 
 
-def _recolor(bg, fg, dim, on_bg, on_fg="black", bar=None):
+def _recolor(bg, fg, dim, on_bg, on_fg="black"):
     """Make a theme from NORTON by replacing its blue and cyan backgrounds.
 
     bg     background in place of blue (panels, viewer, editor, input fields)
@@ -676,7 +675,6 @@ def _recolor(bg, fg, dim, on_bg, on_fg="black", bar=None):
     dim    less important text there, in place of cyan
     on_bg  background in place of cyan (cursor, menus, function keys)
     on_fg  text on on_bg, in place of black
-    bar    another background for the cyan parts that are not a cursor, if wanted; no theme uses it now
 
     Grey dialogs and red errors keep their colours. Returns a new dictionary; callers change
     single styles in it afterwards.
@@ -687,8 +685,7 @@ def _recolor(bg, fg, dim, on_bg, on_fg="black", bar=None):
             b = bg
             f = {"lcyan": fg, "cyan": dim}.get(f, f)
         elif b == "cyan":
-            # These four show a choice; with bar set, only they keep the on_bg colour.
-            b = on_bg if not bar or k in ("cur", "cursel", "title.on", "mark") else bar
+            b = on_bg
             f = on_fg if f == "black" else f
         t[k] = (f, b)
     return t
@@ -725,7 +722,7 @@ def _monitor(name):
     colour of their own elsewhere are divided over these three.
     """
     fg, lo, hi = name, name + ".lo", name + ".hi"
-    t = _black(fg, lo, fg, dlg_t=hi, dlg_in=(hi, "night2"), curoff=(hi, "dgrey"), cursel=("black", hi))
+    t = _black(fg, lo, fg, dlg_t=hi, dlg_in=(hi, "night2"), cursel=("black", hi))
     for k in ("sel", "dir", "head", "bad", "kw", "del", "high", "menu.on"):  # stands out: bright
         t[k] = (hi, "black")
     for k in ("exec", "arch", "media", "src", "str", "num", "add", "mid", "cmd", "fnum"):  # ordinary strength
@@ -751,7 +748,6 @@ THEMES = {
             "dlg.t": ("yellow", "night2"),
             "dlg.dim": ("grey", "night2"),
             "dlg.in": ("white", "black"),
-            "curoff": ("white", "night2"),
         },
     ),
     "c64": (
@@ -761,7 +757,6 @@ THEMES = {
             "cursel": ("yellow", "c64bg"),
             "src": ("c64hi", "c64bg"),
             "menu.dim": ("steel", "c64fg"),
-            "curoff": ("white", "steel"),
         },
     ),
     "mono": (
@@ -773,7 +768,6 @@ THEMES = {
             "dlg.t": ("black", "grey"),
             "cursel": ("red", "grey"),
             "dlg.on": ("white", "black"),
-            "curoff": ("white", "dgrey"),
             **dict.fromkeys(("low", "mid", "high"), ("grey", "black")),
             "track": ("dgrey", "black"),
         },
@@ -789,7 +783,6 @@ THEMES = {
             head="vyellow",
             sel="vyellow",
             cursel=("black", "vcyan"),
-            curoff=("white", "dgrey"),
             exec="vgreen",
             link="vcyan",
             cmd="white",
@@ -816,7 +809,6 @@ THEMES = {
             "ash",
             "sky",
             cursel=("black", "yellow"),
-            curoff=("white", "dgrey"),
             exec="sky",
             bad="vermilion",
             arch="mauve",
@@ -847,7 +839,6 @@ THEMES = {
             head="white",
             sel="pink",
             cursel=("black", "pink"),
-            curoff=("white", "dgrey"),
             exec="teal",
             bad="coral",
             arch="mauve",
@@ -889,7 +880,6 @@ THEMES = {
             "arch": ("plum", "paper"),
             "track": ("grey", "paper"),
             "cursel": ("yellow", "navy"),
-            "curoff": ("black", "grey"),
             "menu.on": ("navy", "white"),
             "menu.dim": ("mist", "navy"),
             "dlg": ("black", "slate"),

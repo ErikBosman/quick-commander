@@ -59,12 +59,11 @@ Just trying it out? `./qc` in the downloaded folder starts it without installing
 | `ssh` | folders on other computers | `openssh-client` or `openssh-clients` |
 | `udisksctl` | mount and safely remove USB sticks | `udisks2` |
 | `wl-copy` | the system clipboard in the editor, on Wayland | `wl-clipboard` |
-| `xclip` | on X11: what you copy in the editor goes to the system clipboard | `xclip` |
+| `xclip` | the system clipboard in the editor, on X11 | `xclip` |
 | `xdg-open` | open files with the programs of your desktop | `xdg-utils` |
 | `sudo` | go on as root where you may not write | `sudo` |
 
-On X11, Ctrl+V in the editor only pastes what you copied in QC. For text from another program, use the
-paste key of your terminal. Most desktops already have `xdg-open`, so it is not in the commands below.
+Most desktops already have `xdg-open`, so it is not in the commands below.
 
 The *Services and log* screen needs systemd. Zip and tar files work without any extra
 program.

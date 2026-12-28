@@ -23,6 +23,7 @@ Dialogs can be opened from within a dialog; each one is just another layer on th
 of this runs in the main thread. Only the function given to busy() runs in another one.
 """
 
+import subprocess
 import threading
 import time
 
@@ -711,6 +712,32 @@ def busy(title, fn):
     if "e" in box:
         error(f"{type(box['e']).__name__}: {box['e']}")
     return box.get("r")
+
+
+def command(task, cmd, timeout=None):
+    """Run a program inside a task, so that Esc can stop it.
+
+    cmd is a list with the program and its arguments. It gets no input, and the result is the same as that
+    of subprocess.run() with capture_output: returncode, stdout and stderr, as bytes. After Esc the program
+    is stopped and Cancelled goes on to busy(). timeout is in seconds; after it subprocess.TimeoutExpired
+    is raised.
+    """
+    end = None if timeout is None else time.monotonic() + timeout
+    pipe = subprocess.PIPE
+    with subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=pipe, stderr=pipe) as p:
+        try:
+            while True:
+                # communicate() can be called again after its time is up, without losing output.
+                try:
+                    out, err = p.communicate(timeout=0.1)
+                    return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+                except subprocess.TimeoutExpired:
+                    task.status(task.text)  # raises Cancelled after Esc
+                    if end is not None and time.monotonic() > end:
+                        raise subprocess.TimeoutExpired(cmd, timeout)
+        except BaseException:
+            p.kill()  # the end of the with waits until it is gone
+            raise
 
 
 # ---------------------------------------------------------------- menu bar

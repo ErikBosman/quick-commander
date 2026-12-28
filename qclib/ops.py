@@ -477,9 +477,10 @@ class Job(threading.Thread):
             # samestat: both names lead to the very same file. With a move and names that differ only in
             # capitals this is a disk that does not see the difference, such as FAT; then it is a plain
             # change of name. On other disks it can only be two hard links, for which the rename does
-            # nothing.
+            # nothing. The list of names in the folder tells which: there the new name is really in it.
             same = os.path.lexists(d) and os.path.samestat(os.lstat(s), os.lstat(d))
-            if same and move and s != d and s.lower() == d.lower():  # only the letter case differs
+            case = same and move and s != d and s.lower() == d.lower()  # only the letter case differs
+            if case and os.path.basename(d) not in os.listdir(os.path.dirname(d)):
                 os.rename(s, d)
                 self.moved.append((d, None, s))
                 self.fdone += 1
@@ -586,7 +587,7 @@ class Job(threading.Thread):
             # From here on: from or to an archive, another computer or root.
             if e.broken:
                 raise OSError(T("file is damaged or unreadable"))
-            # Opening a pipe would wait for ever, and a device may never end.
+            # Opening a pipe would wait for ever, and a device may never end. ShellFS.open checks this itself.
             if sfs.local and not stat.S_ISREG(os.stat(s).st_mode):
                 raise OSError(T("special file (device, pipe or socket)"))
             with sfs.open(s) as f:

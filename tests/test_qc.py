@@ -183,6 +183,13 @@ class Copy(Base):
         self.job("copy", LOCAL, [self.p("a/l")], LOCAL, self.p("b"), answers=["over"])
         self.assertEqual((self.r("b/f"), os.readlink(self.p("b/l"))), (b"data", f))
 
+    def test_move_case_twins(self):
+        """Moving h onto H, when both are names of one file: refused, as the rename would do nothing."""
+        f = self.w("h", "data")
+        os.link(f, self.p("H"))
+        self.job("move", LOCAL, [f], LOCAL, self.p("H"), into=False, answers=["skip"])
+        self.assertEqual((self.asked[0][0], sorted(os.listdir(self.t)), undo.STACK), ("error", ["H", "h"], []))
+
     def test_trash_names(self):
         """A name of 254 bytes, and a file reached through a linked folder.
 
@@ -516,15 +523,44 @@ class Archives(Base):
         os.link(self.p("s/f"), self.p("s/h"))
         os.symlink("f", self.p("s/l"))
         os.symlink("gone", self.p("s/x"))
+        os.symlink("l", self.p("s/a"))  # a link to a link, and a circle
+        os.symlink("c", self.p("s/c"))
         with tarfile.open(self.p("t.tar"), "w") as t:
             t.add(self.p("s"), "s")
         fs = vfs.open_archive(LOCAL, self.p("t.tar"), None)
-        for n in "fhl":
+        for n in "fhla":
             with fs.open("/s/" + n) as f:
                 self.assertEqual((fs.stat("/s/" + n).size, f.read()), (5, b"12345"))
-        self.assertTrue(fs.stat("/s/x").broken)
+        self.assertTrue(fs.stat("/s/x").broken and fs.stat("/s/c").broken)
         with self.assertRaises(OSError):
             fs.open("/s/x")
+
+    def test_zip_links(self):
+        """Links in a zip are links, and stay so when they are copied out; reading one gives its target."""
+        with zipfile.ZipFile(self.p("l.zip"), "w") as z:
+            z.writestr("d/f", "12345")
+            for name, target in (("a", "l"), ("l", "d/f"), ("dir", "d"), ("x", "gone")):
+                i = zipfile.ZipInfo(name)
+                i.external_attr = (stat.S_IFLNK | 0o777) << 16
+                z.writestr(i, target)
+        fs = vfs.open_archive(LOCAL, self.p("l.zip"), None)
+        for n in "al":
+            with fs.open("/" + n) as f:
+                self.assertEqual((fs.stat("/" + n).size, f.read()), (5, b"12345"))
+        self.assertTrue(fs.stat("/x").broken)
+        for n in ("/x", "/dir"):
+            with self.assertRaises(OSError):
+                fs.open(n)
+        self.job("copy", fs, ["/a", "/x"], LOCAL, self.t)
+        self.assertEqual((os.readlink(self.p("a")), os.readlink(self.p("x"))), ("l", "gone"))
+
+    def test_zip_far_date(self):
+        """A zip stores no years after 2107; such a file gets the last date that fits."""
+        with zipfile.ZipFile(self.p("e.zip"), "w"):
+            pass
+        fs = vfs.open_archive(LOCAL, self.p("e.zip"), None)
+        for mt in (5e9, 1e18):
+            self.assertEqual(fs._info("/f", mt, 0o644).date_time[0], 2107)
 
     def test_tar_and_7z(self):
         """Read tar and, if 7z is installed, 7z files."""
@@ -624,6 +660,19 @@ class Archives(Base):
             with self.assertRaises(OSError):
                 fs.put(self.p("target"), io.BytesIO(b"half"), 99, 0, 0o644)
             self.assertEqual(self.r("target"), b"old")
+            # A pipe is recognised and never read; a missing folder is an error, not an empty tree.
+            os.mkfifo(self.p("pipe"))
+            self.assertTrue(stat.S_ISFIFO(fs.stat(self.p("pipe")).mode))
+            with self.assertRaises(OSError):
+                fs.open(self.p("pipe"))
+            with self.assertRaises(OSError):
+                fs.tree(self.p("none"), lambda t: None)
+            self.assertEqual(fs.tree(self.p("data2"), lambda t: None), {"it's $x": ("f", 700000)})
+            # Replacing fails, as the destination is a folder: no temporary file stays behind.
+            os.mkdir(self.p("folder"))
+            with self.assertRaises(OSError):
+                fs.put(self.p("folder"), io.BytesIO(b"x"), 1, 0, 0o644)
+            self.assertFalse(os.path.exists(self.p("folder.qc-part")))
             with self.assertRaises(OSError):
                 vfs.SshFS("-oProxyCommand=x", None)
         finally:
@@ -733,9 +782,32 @@ class Rest(Base):
             with mock.patch("qclib.editor.error") as error:
                 e.replace_dialog()
             self.assertEqual((len(e.undo), error.call_count), (steps, 1))
+            with mock.patch("qclib.editor.error") as error:  # the same with a question each time
+                v["ask"] = True
+                e.replace_dialog()
+            self.assertEqual((len(e.undo), error.call_count), (steps, 1))
+            # Everything at once: one step to undo, also with line breaks in the replacement.
+            v.update(q="[bc]", r=r"x\ny", ask=False)
+            with mock.patch("qclib.editor.ask") as ask:
+                e.replace_dialog()
+            self.assertEqual((e.lines, ask.call_count), (["a", "x", "y,x", "y", "d", "e"], 1))
+            e.key("c-z")
+            self.assertEqual(e.lines, ["a", "b,c", "d", "e"])
         e = Editor(self.w("g", "ab xx"))
         e.pat = re.compile("x*")
         self.assertEqual(e.next_match(0, 0).span(), (3, 5))
+
+    def test_editor_modes(self):
+        """Undo ends selecting with F3, and Esc after a click closes at once: nothing is selected then."""
+        e = Editor(self.w("f", "one"))
+        e.key("x")
+        e.key("f3")
+        e.key("c-z")
+        self.assertFalse(e.sticky)
+        e.key("c-y")  # deletes the line; undo it, so that the text is unchanged
+        e.key("c-z")
+        e.mark = (e.y, e.x)
+        self.assertTrue(e.key("esc"))
 
     def test_editor_delete_line(self):
         """Ctrl+Y ends the selection: what is typed next must not delete a piece of text."""
@@ -770,12 +842,70 @@ class Rest(Base):
             tops.append(n)
         for a, b in zip(tops, tops[1:]):
             self.assertEqual(v.up(b), a)
+        # The same with lines that are too long and start somewhere in a block of 16 KB, and one that is
+        # not too long but goes over the edge of a block. No byte may be lost.
+        data = b"short\n" + b"abcdefghi " * 5000 + b"\n" + b"y" * 12000 + b"\n" + b"z" * 9000 + b"\nend\n"
+        v = viewer.Viewer("t", data=data)
+        v.rect = (0, 0, 20, 80)
+        tops = [0]
+        while (n := v.down(tops[-1])) is not None:
+            self.assertGreater(n, tops[-1])
+            tops.append(n)
+        for a, b in zip(tops, tops[1:]):
+            self.assertEqual(v.up(b), a)
+        rows, off = b"", 0
+        while off < len(data):
+            part, off = v.split(off, 80)
+            rows += "".join(s for _, s in part).encode()
+        self.assertEqual(rows, data.replace(b"\n", b""))
         self.assertIsNone(viewer.basic_list(b"\x01\x08"))
         prg = b'\x01\x08\x0b\x08\x0a\x00\x99"HI"\x00\x00\x00'
         self.assertIn('10 PRINT"HI"', viewer.basic_list(prg))
         for l in viewer.LANGS.values():
             for s in ('10 rem "x', "if x == 'a': # c", "/* a */ int b = 0x1F;", '"open'):
                 self.assertEqual("".join(t for t, _ in viewer.highlight(s, l)), s)
+
+    def test_viewer_search(self):
+        """Empty matches are skipped, a match far to the right comes into view, and the end is 100%."""
+        v = viewer.Viewer("t", data=b"ab" + b"-" * 300 + b"xx\nlast\n")
+        v.rect, v.wrap = (0, 0, 2, 80), False
+        v.pat = re.compile(b"x*")
+        v.search(True)
+        self.assertEqual(v.hit, (302, 304))
+        self.assertTrue(v.left <= 302 < v.left + 80)
+        with mock.patch("qclib.viewer.ui"):
+            v.draw_in(0, 0, 2, 80)
+        self.assertEqual(v.last, len(v.data))
+        nums = lambda s, l: [t for t, st in viewer.highlight(s, l) if st == "num"]
+        self.assertEqual(nums("sta $D020,x", viewer._ASM), ["$D020"])
+        self.assertEqual(nums("x = 0xFF + 0x1f", viewer._PY), ["0xFF", "0x1f"])
+        self.assertEqual(nums("echo $add", viewer._SH), [])
+
+    def test_command(self):
+        """A program in a task: its output and exit code, and Esc stops it."""
+        task = widgets.Task()
+        r = widgets.command(task, ["sh", "-c", "echo out; exit 3"])
+        self.assertEqual((r.returncode, r.stdout), (3, b"out\n"))
+        task.cancel = True
+        t = time.monotonic()
+        with self.assertRaises(widgets.Cancelled):
+            widgets.command(task, ["sleep", "20"])
+        self.assertLess(time.monotonic() - t, 5)
+
+    def test_shell_init(self):
+        """The shell function: exit code 0 when there is no other folder to go to."""
+        from qclib import defaults
+
+        self.w("bin/qc", "#!/bin/sh\nexit 0\n")
+        os.chmod(self.p("bin/qc"), 0o755)
+        env = os.environ | {"PATH": self.p("bin") + ":" + os.environ["PATH"]}
+        r = subprocess.run(["bash", "-c", defaults.SHELL_INIT + "qc"], env=env)
+        self.assertEqual(r.returncode, 0)
+
+    def test_natural(self):
+        """Numbers by value, without a limit to their length."""
+        names = ["2", "010", "a2", "a10", "a" + "9" * 5000, "b"]
+        self.assertEqual(sorted(names[::-1], key=natural), names)
 
     def test_rename_mask(self):
         """The codes of the rename mask: counter with zeros, part of the name, lower case, regular expression."""
@@ -893,6 +1023,7 @@ class Extras(Base):
         self.assertEqual(v.find(["proj"]), "/a/project")
         self.assertEqual(v.find(["proj", "doc"]), "/a/project/docs")
         self.assertIsNone(v.find(["nothing"]))
+        self.assertIsNone(v.find([]))
 
     def test_autostart(self):
         """Switching on twice gives one block, and switching off restores the file, for several beginnings.
@@ -912,6 +1043,10 @@ class Extras(Base):
                 self.assertEqual(self.r(".bashrc").decode().count(autostart.BEGIN), 1)
                 autostart.enable(False)
                 self.assertEqual(self.r(".bashrc").decode().strip(), before.strip())
+            self.w(".bashrc", f"a\n{autostart.BEGIN}\nold\n{autostart.END}\nb\n")
+            autostart.enable(True)  # a block of an older version is replaced
+            text = self.r(".bashrc").decode()
+            self.assertTrue(autostart.BLOCK in text and "old" not in text and "b\n" in text)
         with mock.patch.dict(os.environ, {"HOME": self.t, "SHELL": "/bin/fish"}), self.assertRaises(OSError):
             autostart.enable(True)
 

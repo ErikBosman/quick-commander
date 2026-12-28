@@ -19,8 +19,7 @@ class Visits:
 
         Everything is converted, because the file may have been edited by hand. A wrong type
         raises an exception here, at the start, instead of somewhere later in the program; app.py
-        catches that and begins with an empty list. (Except for a KeyError, which comes
-        when an entry is a dictionary itself.)
+        catches that and begins with an empty list.
         """
         self.d = {}  # path -> [number of visits, time of the last one]
         for p, v in (data or {}).items():
@@ -57,7 +56,10 @@ class Visits:
 
         The rule about the last word is what makes `cd proj` go to /work/project, and not to
         /work/project/docs, which also has "proj" in its path. Capitals make no difference.
+        Without words there is nothing to find.
         """
+        if not words:
+            return None
         words = [w.lower() for w in words]
         for p in self.ranked(skip):
             low = p.lower()

@@ -63,14 +63,22 @@ def clip_set(text):
 
 
 def clip_get():
-    """Text to paste: the desktop's clipboard under Wayland, otherwise the text last copied in QC.
+    """Text to paste: the desktop's clipboard (Wayland or X11), otherwise the text last copied in QC.
 
     Pasting with the terminal's own key does not come here; that arrives as a Paste.
     """
     # -n: do not add a line break at the end; -t text: only text, no pictures.
-    if os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-paste"):
+    # xclip: -o prints the clipboard; an error means that it is empty or has no text.
+    cmd = (
+        ["wl-paste", "-n", "-t", "text"]
+        if os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-paste")
+        else ["xclip", "-selection", "clipboard", "-o"]
+        if os.environ.get("DISPLAY") and shutil.which("xclip")
+        else None
+    )
+    if cmd:
         try:
-            r = subprocess.run(["wl-paste", "-n", "-t", "text"], capture_output=True, timeout=2)
+            r = subprocess.run(cmd, capture_output=True, timeout=2)
             if r.returncode == 0:
                 return r.stdout.decode("utf-8", "replace").replace("\r\n", "\n")
         except (OSError, subprocess.TimeoutExpired):
@@ -205,8 +213,7 @@ class Editor:
         head = self.lines[:400]
         tabs = sum(l.startswith("\t") for l in head)
         self.tab = "\t" if tabs > sum(l.startswith("  ") for l in head) or "makefile" in path.lower() else "    "
-        # repl is not used: replace_dialog() keeps the replacement to itself.
-        self.pat, self.repl, self.changed = None, "", False
+        self.pat, self.changed = None, False
         self.h = 1
 
     @property
@@ -269,7 +276,8 @@ class Editor:
             self.goal = self.col()
             u[5] = None  # later typing must not be added to this step
             dst.append(u)
-            self.mark = None  # the selection may refer to lines that are different now
+            # The selection may refer to lines that are different now; selecting with F3 ends too.
+            self.mark, self.sticky = None, False
 
     def insert(self, text, tag=None):
         """Insert text at the cursor, in place of the selection if there is one.
@@ -542,8 +550,9 @@ class Editor:
             if v["ask"]:
                 # One by one. next_match() leaves the cursor behind the match, so after "No" the
                 # search simply goes on from there.
-                self.mark = None
+                self.mark, found = None, False
                 while m := self.next_match(self.y, self.x, False):
+                    found = True
                     ui.redraw()  # show the match before the question comes over it
                     a = ask(
                         T("Replace"),
@@ -570,7 +579,7 @@ class Editor:
                     n += 1
                 # Finished without "All": there is nothing more to do.
                 if v["ask"]:
-                    return
+                    return None if found else error(T("Not found."), T("Replace"))
                 y0, x0 = self.y, self.x
             else:
                 y0, x0 = 0, 0
@@ -800,8 +809,8 @@ class Editor:
 
             show("editor")
         elif k in ("esc", "f10", "c-q"):
-            # The first Esc only ends the selection.
-            if k == "esc" and self.mark is not None:
+            # The first Esc only ends the selection. A click leaves an empty one, which nobody sees.
+            if k == "esc" and (self.sel() or self.sticky):
                 self.mark, self.sticky = None, False
                 return None
             if self.dirty:

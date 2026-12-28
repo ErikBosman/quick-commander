@@ -151,14 +151,18 @@ def highlight(line, lang):
         # str  "…" with \x as escape; the closing quote may be missing. '…' and `…` need theirs, so
         #      that a single apostrophe in a text does not colour the rest of the line.
         # num  not directly after a letter: digits, also with $, %, # or 0x in front, as in $01, #10 or
-        #      0x1F. What follows the sign must start with 0-9, so $D020 and 0xFF are not coloured. In
-        #      BASIC simply digits, as in GOTO100, also with $ in front.
+        #      0xFF. In assembly $ is the sign for hex, so there $D020 is a number too; elsewhere such a
+        #      word is the name of a variable. In BASIC simply digits, as in GOTO100, also with $ in front.
         # kw   whole words only: no letter, digit, "." or "$" before it and no letter or digit after
         #      it. In BASIC without that condition, because there FORI=1TO10 is normal.
         # Strings come first: a comment sign within a string is part of the string.
+        num = r"\$?\d[\d.]*"
+        if lang is not _BAS:
+            hexa = r"\$[\da-fA-F]+|" if lang is _ASM else ""
+            num = rf"(?<!\w)(?:0[xX][\da-fA-F_]+|{hexa}[$%#]?\d[\da-fA-F_.]*)\b"
         rx = _compiled[lang] = re.compile(
             rf"(?P<str>\"(?:[^\"\\]|\\.)*\"?|'(?:[^'\\]|\\.)*'|`[^`]*`)|(?P<com>{cm})|"
-            rf"(?P<num>{r'\$?\d[\d.]*' if lang is _BAS else r'(?<!\w)[$%#]?(?:0x)?\d[\da-fA-F_.]*\b'})|(?P<kw>{'' if lang is _BAS else r'(?<![\w.$])'}(?:{kw}){'' if lang is _BAS else r'(?!\w)'})",
+            rf"(?P<num>{num})|(?P<kw>{'' if lang is _BAS else r'(?<![\w.$])'}(?:{kw}){'' if lang is _BAS else r'(?!\w)'})",
             flags,
         )
     # Go through the matches; what lies between them is ordinary text. p = end of the last one.
@@ -353,7 +357,6 @@ class Viewer:
         self.wrap, self.left, self.top = True, 0, 0
         self.pat, self.hit = None, None
         self.rect = (0, 0, 1, 1)
-        self.rows = []
 
     def close(self):
         """Close the file and the memory map. Quick view calls this when another file is chosen."""
@@ -366,17 +369,27 @@ class Viewer:
     def line_start(self, off):
         """Offset where the line that contains offset off starts.
 
-        Looks back over MAXLINE bytes at most. If there is no line break there, the line is so long
-        that it is shown in pieces, and the start of a piece is taken to be a multiple of MAXLINE. If off
-        is such a multiple itself, the result is the piece before it, so that up() can always go back.
-
-        split() counts its pieces from the start of the line. Those are the same places only if the line
-        starts at a multiple too, as in a file that is one long line.
+        A line longer than MAXLINE bytes is shown in pieces, and then this gives the start of the piece.
+        The pieces begin at the start of the line and at every multiple of MAXLINE in it, so that they can
+        be found without knowing where the line starts; split() uses the same places. If off is such a
+        multiple itself, the result is the piece before it, so that up() can always go back.
         """
-        i = self.data.rfind(b"\n", max(0, off - MAXLINE), off)
+        if off <= 0:
+            return 0
+        # The last multiple before off. A line break after it: that is where the line or first piece starts.
+        block = (off - 1) // MAXLINE * MAXLINE
+        i = self.data.rfind(b"\n", block, off)
         if i >= 0:
             return i + 1
-        return 0 if off <= MAXLINE else off - off % MAXLINE if off % MAXLINE else off - MAXLINE
+        # The line starts before the block. If it is not too long, it is shown whole, over the multiple.
+        i = self.data.rfind(b"\n", max(0, off - MAXLINE), block)
+        start = i + 1
+        near = i >= 0 or off <= MAXLINE
+        return start if near and self.whole(start, off) else block
+
+    def whole(self, start, off):
+        """Is the line at offset start at most MAXLINE bytes? off is a place in it, to search from."""
+        return self.data.find(b"\n", off, start + MAXLINE) >= 0 or len(self.data) <= start + MAXLINE
 
     def split(self, start, w):
         """Split the line at offset start into screen rows of w columns.
@@ -386,7 +399,8 @@ class Viewer:
         """
         i = self.data.find(b"\n", start, start + MAXLINE)
         size = len(self.data)
-        end = i if i >= 0 else min(size, start + MAXLINE)
+        # Too long: up to the next multiple of MAXLINE, see line_start().
+        end = i if i >= 0 else size if size <= start + MAXLINE else start - start % MAXLINE + MAXLINE
         nxt = i + 1 if i >= 0 else end
         # surrogateescape: bytes that are not valid in this encoding survive as special characters,
         # so encoding the text again gives exactly the same number of bytes. The offsets below
@@ -418,6 +432,8 @@ class Viewer:
             return n if n < len(self.data) else None
         # Split the line that off is in, and take the first row behind off; otherwise the next line.
         rows, nxt = self.split(self.line_start(off), w)
+        if nxt == off:  # off starts a piece of a long line, and line_start() gave the piece before it
+            rows, nxt = self.split(off, w)
         for o, _ in rows:
             if o > off:
                 return o
@@ -491,9 +507,10 @@ class Viewer:
                 if o < off:
                     continue
                 self.draw_row(y + n, x, w, o, s)
-                self.last = o
                 n += 1
                 if n >= h:
+                    # The end of this row, for the percentage: that of the line if it is its last row.
+                    self.last = nxt if o == rows[-1][0] else o + len(s.encode(self.enc, "surrogateescape"))
                     return
             if nxt >= len(self.data):
                 self.last = len(self.data)
@@ -592,6 +609,13 @@ class Viewer:
             ]
         )
 
+    def column(self, start, off):
+        """Column on the screen, without wrap, of offset off in the line or piece that begins at start."""
+        col = 0
+        for c in bytes(self.data[start:off]).decode(self.enc, "ignore"):
+            col += 8 - col % 8 if c == "\t" else cwidth(c)
+        return col
+
     # ---- controls
     def search(self, again=False, back=False):
         """Search, and show the first match on about a third of the window.
@@ -627,12 +651,14 @@ class Viewer:
             # one and keep the last.
             m, lim = None, self.hit[0] if self.hit else self.top
             for m2 in self.pat.finditer(self.data, 0, lim):
-                m = m2
+                if m2.end() > m2.start():
+                    m = m2
         else:
             # + 1: otherwise the same match would be found again.
-            m = self.pat.search(self.data, max(self.hit[0] + 1, 0) if self.hit else self.top)
-        # An empty match, for example of the expression "x*", is of no use.
-        if not m or m.start() == m.end():
+            found = self.pat.finditer(self.data, self.hit[0] + 1 if self.hit else self.top)
+            m = next((m for m in found if m.end() > m.start()), None)
+        # Empty matches, for example of the expression "x*", are skipped above: there is nothing to show.
+        if not m:
             return error(T("Not found."), T("Search"))
         self.hit = m.span()
         # Bring the match on screen: the row that it starts in, and then a third of the height back, so
@@ -642,6 +668,11 @@ class Viewer:
         else:
             ls = self.line_start(m.start())
             self.top = max((o for o, _ in self.split(ls, self.rect[3])[0] if o <= m.start()), default=ls)
+            # Without wrap it can be to the left or right of the window: then put it at a third of the width.
+            if not self.wrap:
+                col, w = self.column(ls, m.start()), self.rect[3]
+                if not self.left <= col < self.left + w:
+                    self.left = max(0, col - w // 3)
         self.scroll(-(self.rect[2] // 3))
 
     def key(self, k):

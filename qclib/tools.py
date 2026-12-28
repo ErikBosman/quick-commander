@@ -51,7 +51,7 @@ from .panel import OPT, date, match, natural, owner
 from .term import commas, fit, fit_mid, human, swidth, ui, when
 from .vfs import LOCAL
 from .viewer import Viewer
-from .widgets import ask, busy, choose, error, form, message, modal, prompt
+from .widgets import ask, busy, choose, command, error, form, message, modal, prompt
 
 
 def view_text(title, text, lang=None):
@@ -169,7 +169,7 @@ def find(start):
             # st_dev is the number of the file system; another number means that something
             # else is mounted there.
             if v["xdev"]:
-                dirs[:] = [n for n in dirs if os.lstat(os.path.join(d, n)).st_dev == dev]
+                dirs[:] = [n for n in dirs if device(os.path.join(d, n)) == dev]
             # These hold no files on disk but data of the kernel, some of it endless.
             if d == "/":
                 dirs[:] = [n for n in dirs if n not in ("proc", "sys")]
@@ -208,6 +208,14 @@ def find(start):
 
 
 # ---------------------------------------------------------------- compare
+
+
+def device(path):
+    """Number of the disk that path is on (the link itself, for a link); None if it has just disappeared."""
+    try:
+        return os.lstat(path).st_dev
+    except OSError:
+        return None
 
 
 def same_content(a, b):
@@ -394,7 +402,7 @@ def compare_files(a, b):
     The command diff does the work: -u gives the unified format, with lines around each
     change, and "--" makes sure that a name starting with "-" is not taken as an option.
     """
-    r = busy(T("Compare"), lambda t: subprocess.run(["diff", "-u", "--", a, b], capture_output=True))
+    r = busy(T("Compare"), lambda task: command(task, ["diff", "-u", "--", a, b]))
     if not r:
         return
     # Exit code of diff: 0 equal, 1 different, higher means trouble.
@@ -1108,9 +1116,13 @@ def join_files(path, dst):
     if os.path.lexists(out):
         return error(T("{0} already exists.").format(out))
 
+    made = []  # not empty once the new file is there
+
     def work(task):
         """Copy all parts, one after the other, into the new file."""
+        # "x" fails if the file exists; another program can have made it since the question.
         with open(out, "xb") as g:
+            made.append(out)
             for p in parts:
                 with open(p, "rb") as f:
                     while b := f.read(1 << 20):
@@ -1118,8 +1130,8 @@ def join_files(path, dst):
                         g.write(b)
         return True
 
-    # Stopped or failed: half a file would look like a good one, so remove it.
-    if not busy(T("Join"), work) and os.path.exists(out):
+    # Stopped or failed: half a file would look like a good one, so remove it. But only if it is ours.
+    if not busy(T("Join"), work) and made and os.path.exists(out):
         os.unlink(out)
 
 
@@ -1163,7 +1175,7 @@ def tree_size(path, task):
 
     This is the sum of the lengths of the files in bytes, not the space they take on disk
     (disk_usage() shows that). Links are not followed. What can't be read is left out
-    without a message; after an error the rest of that same folder is not counted either.
+    without a message, and so is a file that disappears in the meantime.
     task.status() gets each folder and raises an exception after Esc.
 
     A list of folders still to do is used instead of a function that calls itself, so deeply
@@ -1177,10 +1189,13 @@ def tree_size(path, task):
         try:
             with os.scandir(d) as it:
                 for e in it:
-                    if e.is_dir(follow_symlinks=False):
-                        stack.append(e.path)
-                    else:
-                        total += e.stat(follow_symlinks=False).st_size
+                    try:
+                        if e.is_dir(follow_symlinks=False):
+                            stack.append(e.path)
+                        else:
+                            total += e.stat(follow_symlinks=False).st_size
+                    except OSError:  # just this one; go on with the rest of the folder
+                        pass
         except OSError:
             pass
     return total
@@ -1205,7 +1220,7 @@ def disk_usage(path):
             task.status(d)
             # Stay on this disk and do not follow links: that space does not belong here.
             # Changing the list itself keeps os.walk out of those folders.
-            dirs[:] = [n for n in dirs if not os.path.islink(p := os.path.join(d, n)) and os.lstat(p).st_dev == dev]
+            dirs[:] = [n for n in dirs if not os.path.islink(p := os.path.join(d, n)) and device(p) == dev]
             own = []
             for n in files:
                 try:
@@ -1368,8 +1383,10 @@ def attributes(path, entries):
     subfolders, the mode in the dialog; so that is how to make them all the same as the first.
     """
     e = entries[0]
-    # stat follows a link to the file itself; for a broken link only the link is there.
-    st = os.stat(os.path.join(path, e.name)) if not e.broken else os.lstat(os.path.join(path, e.name))
+    # stat follows a link to the file itself; for a broken link only the link is there. The owner is
+    # always that of the link itself (own), because that is what will be changed; see one() below.
+    own = os.lstat(os.path.join(path, e.name))
+    st = own if e.broken else os.stat(os.path.join(path, e.name))
     m = st.st_mode
     # The mode has three groups of three bits. The number says how far to shift a group: the
     # owner's bits are the highest.
@@ -1392,7 +1409,7 @@ def attributes(path, entries):
     # folder passes its group on to new files), sticky lets only the owner of a file delete it.
     items += [
         ("checks", [("suid", "setuid", m & 0o4000), ("sgid", "setgid", m & 0o2000), ("st", "sticky", m & 0o1000)]),
-        ("input", "own", T("Owner:group"), f"{owner(st.st_uid)}:{owner(st.st_gid, True)}", None),
+        ("input", "own", T("Owner:group"), f"{owner(own.st_uid)}:{owner(own.st_gid, True)}", None),
         ("input", "time", T("Modified:"), when(st.st_mtime, "%Y-%m-%d %H:%M:%S"), None),
         ("check", "rec", T("Everything in subfolders too"), False),
     ]
@@ -1434,17 +1451,21 @@ def attributes(path, entries):
             For a link found in a subfolder only the owner is changed, that of the link itself.
             Mode and time would go to the file it points to, which may be somewhere else
             entirely. For a chosen link that is what the dialog showed, so there it is done.
-            The owner is that of the link itself for a chosen link too, although the dialog showed
-            the owner of the file it points to.
+            The owner is that of the link itself for a chosen link too, also in the dialog.
             """
             task.status(p)
             link = os.path.islink(p)
             try:
                 # The owner first: Linux removes setuid and setgid from a file when its owner
-                # changes, and the chmod after it puts them back. That works only if the mode is
-                # set as well (see chmod above): with only another owner they stay away.
+                # changes, and the chmod after it puts them back. If the mode is not set (see chmod
+                # above), a chosen file gets its own mode back, as the dialog showed those bits. In
+                # subfolders they stay away: there a program would silently get the rights of the
+                # new owner.
                 if uid >= 0 or gid >= 0:
+                    old = stat.S_IMODE(os.lstat(p).st_mode)
                     os.chown(p, uid, gid, follow_symlinks=False)
+                    if top and not link and not chmod and stat.S_IMODE(os.lstat(p).st_mode) != old:
+                        os.chmod(p, old)
                 if chmod and not (link and not top):
                     mm = mode
                     if not top and not os.path.isdir(p):  # don't give every file the folders' x bit

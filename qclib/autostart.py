@@ -64,17 +64,19 @@ def enabled():
 def enable(on):
     """Add the block (on is True) or remove it.
 
-    Nothing happens if it is already as wanted, so there is never more than one. That also means
-    that a block made by an older version of QC stays as it is; switching the option off and on
-    again replaces it. Raises OSError when adding for an unknown shell, or when the file can't be
+    Nothing happens if it is already as wanted, so there is never more than one. A block made by an
+    older version of QC is replaced; that happens when the settings are saved. Raises OSError when adding for an unknown shell, or when the file can't be
     read or written. write_file() writes to a temporary file first where it can: a half-written
     start-up file could leave the user without a working shell.
     """
-    if on == enabled():
+    if not on and not enabled():
         return
     if not rcfile():
         raise OSError(T("This only works with bash and zsh."))
-    text = _PATTERN.sub("", _read())
+    text = _read()
+    if on and BLOCK in text:
+        return
+    text = _PATTERN.sub("", text)
     if on:
         text += ("\n" if text else "") + BLOCK
     write_file(rcfile(), text.encode("utf-8", "surrogateescape"))

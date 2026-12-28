@@ -37,7 +37,7 @@ from .i18n import T
 from .term import Mouse, clean, cut, fit, fit_mid, human, swidth, ui
 from .tools import mounts, view_text
 from .vfs import LOCAL
-from .widgets import ask, busy, error, modal
+from .widgets import ask, busy, command, error, modal
 
 # Index 0 to 8: a character cell filled from the bottom for that many eighths. graph()
 # uses them to draw bars with eight steps in every row of the screen.
@@ -934,29 +934,34 @@ class Services(Screen):
         threading.Thread(target=self.fetch, daemon=True).start()
 
     @staticmethod
-    def output(*cmd):
+    def output(*cmd, task=None):
         """What a command prints; its error message if that is all there is.
 
         If the command does not exist or takes over 20 seconds, the text of that error is
         returned, so there is always something to show. The command gets no input, so it
-        can't wait for an answer or take away keys meant for this program.
+        can't wait for an answer or take away keys meant for this program. With the task of
+        busy(), Esc stops the command.
         """
         try:
-            r = subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL, timeout=20)
+            if task:
+                r = command(task, cmd, 20)
+            else:
+                r = subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL, timeout=20)
             return (r.stdout.strip() or r.stderr.strip()).decode("utf-8", "replace")
         except (OSError, subprocess.SubprocessError) as e:
             return str(e)
 
-    def journal(self, unit, lines):
+    def journal(self, unit, lines, task=None):
         """The last lines of the log of a service as one text; unit is a tuple of parse_units().
 
         The options of journalctl: --user for the log of the user's own services, -u for
         this service only (".service" is added by journalctl), -b since the computer
         started, -n the number of lines, --no-pager to print without opening a pager, and
-        -o short for the usual layout with time and program.
+        -o short for the usual layout with time and program. task: see output().
         """
         scope = ["--user"] if unit[4] else []
-        return self.output("journalctl", *scope, "-u", unit[1], "-b", "-n", str(lines), "--no-pager", "-o", "short")
+        cmd = ["journalctl", *scope, "-u", unit[1], "-b", "-n", str(lines), "--no-pager", "-o", "short"]
+        return self.output(*cmd, task=task)
 
     def fetch(self):
         """Read the services of the system and of the user, then the log of the chosen one.
@@ -1046,20 +1051,18 @@ class Services(Screen):
     def key(self, k):
         """Enter opens a longer log of the chosen service, E the errors of the whole computer.
 
-        Both show at most 5000 lines, in the viewer. The function given to busy() waits for one
-        command and never calls task.status(), so Esc can't stop it: the log still opens when the
-        command is done, or after the 20 seconds of output(). busy() gives None only after an
+        Both show at most 5000 lines, in the viewer. busy() gives None after Esc, or after an
         unexpected error, which it has then shown itself; then nothing is opened.
         """
         if k == "enter" and self.units:
             unit = self.unit(self.units)
-            text = busy(T("Log"), lambda task: self.journal(unit, 5000))
+            text = busy(T("Log"), lambda task: self.journal(unit, 5000, task))
             if text is not None:
                 view_text(T("Log of {0}").format(unit[1]), text)
         elif k in ("e", "E"):
             # -p err: messages with the priority "error" and everything more serious.
             cmd = ["journalctl", "-b", "-p", "err", "-n", "5000", "--no-pager", "-o", "short"]
-            text = busy(T("Log"), lambda task: self.output(*cmd))
+            text = busy(T("Log"), lambda task: self.output(*cmd, task=task))
             if text is not None:
                 view_text(T("Errors since this computer started"), text)
 

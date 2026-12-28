@@ -604,6 +604,6 @@ TEXT = {
     "the connection was lost": "połączenie zostało przerwane",
     "unreadable": "nieczytelne",
     "waiting": "czeka",
-    "yours": "twoje",
+    "yours": "twoja",
     "{0} files have the same contents ({1}).": "Pliki o tej samej zawartości: {0} ({1}).",
 }

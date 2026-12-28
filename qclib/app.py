@@ -131,7 +131,7 @@ class App:
             self.visits = Visits(st.get("visits"))
             HISTORY.update({k: list(map(str, v)) for k, v in st.get("history", {}).items()})
         # OSError: no file yet. ValueError: not JSON. The others: JSON, but with another layout.
-        except (OSError, ValueError, AttributeError, TypeError, IndexError):
+        except (OSError, ValueError, AttributeError, TypeError, IndexError, KeyError):
             pass
         i18n.use(self.cfg["lang"])
         OPT["hidden"], OPT["dirsfirst"] = self.cfg["hidden"], self.cfg["dirsfirst"]
@@ -709,7 +709,7 @@ class App:
                 # quoted for the shell, so that spaces and odd characters in it can do no harm.
                 bg = cmd.endswith("&")
                 line = cmd.rstrip("& ").replace("%f", shlex.quote(lp))
-                return self.detach(["sh", "-c", line]) if bg else self.shell(line)
+                return self.detach(["sh", "-c", line]) if bg else self.shell(line, here=True)
         # The third argument is where to go back to with "..": file system, folder and name.
         kind = vfs.archive_kind(e.base)
         if kind and (kind is not vfs.ZipFS or e.ext in vfs.BROWSE_ZIP):
@@ -793,6 +793,8 @@ class App:
             for s, h in old.items():
                 signal.signal(s, h)
             ui.resume()
+            # The keys pressed over there count too, or the screensaver would start at once after a long time.
+            ui.last_key = time.monotonic()
 
     @staticmethod
     def anykey(text=""):
@@ -813,16 +815,17 @@ class App:
             if text:
                 print()
 
-    def shell(self, line, pause=None):
+    def shell(self, line, pause=None, here=False):
         """Run a command on the normal screen: here, on the other computer (SSH), or as root.
 
         line is the text as typed; the shell interprets it, so pipes, wildcards and variables work. pause
-        says whether to wait for a key afterwards; None = follow the setting. Both panels are read again,
-        because a command can change anything.
+        says whether to wait for a key afterwards; None = follow the setting. here=True always runs it on this
+        computer as the user, for a command with a file that was fetched to a temporary folder. Both panels are
+        read again, because a command can change anything.
         """
         c = self.cur
         # SSH and root both have a ShellFS, which knows how to run a command there with the terminal.
-        far = c.fs if isinstance(c.fs, vfs.ShellFS) else None
+        far = c.fs if isinstance(c.fs, vfs.ShellFS) and not here else None
 
         def go():
             """The part on the normal screen: show the command and run it."""
@@ -1252,9 +1255,9 @@ class App:
             != 0
         ):
             return
-        # Put the cursor on the first entry below that stays. It has to be found before the job starts,
-        # because after that the list has changed.
-        nxt = c.cur + 1
+        # Keep the cursor on its entry, or if that is deleted put it on the first one below that stays. It has
+        # to be found before the job starts, because after that the list has changed.
+        nxt = c.cur
         while nxt < len(c.entries) and c.entries[nxt] in es:
             nxt += 1
         focus = c.entries[nxt].name if nxt < len(c.entries) else None
@@ -1868,7 +1871,7 @@ class App:
                 (
                     "check",
                     "ext_editor",
-                    T("F4 uses $EDITOR ({0})").format(os.environ.get("EDITOR", "vi")),
+                    T("F4 uses $EDITOR ({0})").format(os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi"),
                     c["ext_editor"],
                 ),
                 ("check", "confirm_exit", T("Ask before quitting"), c["confirm_exit"]),

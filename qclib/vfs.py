@@ -49,6 +49,7 @@ import struct
 import subprocess
 import tarfile
 import tempfile
+import threading
 import time
 import warnings
 import zipfile
@@ -81,13 +82,13 @@ class Entry:
     """One file or folder in a listing. isdir is also true for a link to a folder.
 
     name      name in its folder; in search results a path relative to the search folder
-    size      size in bytes; for a link on the local disk or in a tar the size of what it points to, over SSH
+    size      size in bytes; for a link on the local disk or in an archive the size of what it points to, over SSH
               and as root that of the link itself
     mtime     time of the last change, in seconds since 1970; 0 if unknown
     mode      permissions and file type together, as in os.stat (st_mode)
     isdir     a folder, or a link to one: something that can be entered. In an archive a link is never a
               folder, as it cannot be entered there
-    islink    a symbolic link; a link in a zip is not recognised and looks like a small file
+    islink    a symbolic link
     target    where a link points to, exactly as written in the link
     uid, gid  owner and group: numbers on the local disk, names in a tar and in a ShellFS
     broken    a link to nothing, or a file that cannot be read
@@ -578,6 +579,30 @@ class Tree(FS):
         # If a name occurs more than once the last one counts, as when unpacking.
         self.dirs[d][e.name] = e
 
+    def resolve(self, links):
+        """Give symbolic links the size of the file they lead to.
+
+        links is a list of (path in the archive, Entry). Called at the end of load(), as the file can come
+        after the link. A link to another link is followed to the end. One that leads to nothing in the
+        archive, or round in a circle, is marked as broken. A link to a folder keeps size 0 and cannot be
+        entered. The result is a list of (Entry of the link, Entry it leads to or None).
+        """
+        out = []
+        for name, e in links:
+            path, to = "/" + "/".join(self._parts(name)), e
+            # 40 steps is also the limit of Linux itself; more is a circle.
+            for _ in range(40):
+                path = posixpath.normpath(posixpath.join(posixpath.dirname(path), to.target))
+                to = self.stat("/" + "/".join(self._parts(path)))
+                if to is None or not to.islink:
+                    break
+            if to is None or to.islink:
+                e.broken, to = True, None
+            else:
+                e.size = 0 if to.isdir else to.size
+            out.append((e, to))
+        return out
+
     def list(self, path):
         """Entries of a folder in the archive. FileNotFoundError if there is no such folder."""
         if path not in self.dirs:
@@ -630,6 +655,7 @@ class ZipFS(Tree):
     def load(self):
         """Read the table of contents. work, the path of the copy being changed, is None outside changes."""
         self.work = None
+        links = []
         with zipfile.ZipFile(self.file) as z:
             for i in z.infolist():
                 # Zips made on Unix keep the mode in the upper 16 bits; if these are 0, Entry fills in
@@ -643,7 +669,21 @@ class ZipFS(Tree):
                 # A date that cannot be converted: unknown.
                 except (ValueError, OverflowError):
                     mt = 0
-                self.add(i.filename, Entry("", i.file_size, mt, mode, i.is_dir(), raw=i.filename))
+                e = Entry("", i.file_size, mt, mode, i.is_dir(), raw=i.filename)
+                # A link is a file with the target as its contents. The mode becomes that of a normal file,
+                # as for links in a tar. 4096 bytes is the longest path that Linux allows.
+                if stat.S_ISLNK(mode) and i.file_size <= 4096:
+                    try:
+                        e.target = z.read(i).decode("utf-8", "surrogateescape")
+                        e.islink, e.mode = True, stat.S_IFREG | 0o777
+                        links.append((i.filename, e))
+                    # With a password or damaged: then it stays what it was, a small file.
+                    except (RuntimeError, *DAMAGED):
+                        pass
+                self.add(i.filename, e)
+        # Reading a link gives the file it leads to. None: there is nothing to read.
+        for e, to in self.resolve(links):
+            e.raw = None if to is None or to.isdir else to.raw
 
     def read(self, e):
         """File object for one file in the zip, unpacked while reading.
@@ -652,6 +692,8 @@ class ZipFS(Tree):
         module raises RuntimeError for a file with a password, and also for an unknown compression
         method; both become an OSError.
         """
+        if e.raw is None:  # a link to a folder or to nothing
+            raise OSError(T("{0}: not a regular file").format(e.name))
         z = zipfile.ZipFile(self.work or self.file)
         try:
             return z.open(e.raw)
@@ -697,8 +739,8 @@ class ZipFS(Tree):
         """ZipInfo (the item in the table of contents) for a new file, or for a folder if d is true."""
         # A zip cannot store dates before 1980. 315619200 is 2 January 1980 in UTC: one day of margin,
         # so that in no time zone it becomes 1979. Older or unknown times are replaced by the present
-        # time.
-        t = time.localtime(mtime if mtime > 315619200 else time.time())[:6]
+        # time. The last year is 2107: later times become 30 December of that year, again with a margin.
+        t = time.localtime(min(mtime, 4354646400) if mtime > 315619200 else time.time())[:6]
         # In a zip, names have no "/" at the start, and a "/" at the end means a folder.
         zi = zipfile.ZipInfo(path.strip("/") + ("/" if d else ""), t)
         zi.compress_type = zipfile.ZIP_STORED if d else zipfile.ZIP_DEFLATED
@@ -824,21 +866,13 @@ class TarFS(Tree):
                 e.mode |= stat.S_IFDIR if m.isdir() else stat.S_IFREG
                 if m.issym():
                     e.islink, e.target = True, m.linkname
-                    links.append((posixpath.dirname(m.name), e))
+                    links.append((m.name, e))
                 self.add(m.name, e)
-        # A symbolic link is read as the file it points to, so it gets that size; that file can come
-        # later in the tar, hence only now. One that leads to nothing in the tar is marked as broken. Only
-        # one step is followed: a link to another link gets the size that one has at this moment, which
-        # can still be 0. A link to a folder keeps size 0 and cannot be entered.
-        for d, e in links:
-            target = "/" + "/".join(self._parts(posixpath.normpath(posixpath.join(d, e.target))))
-            to = self.stat(target)
-            if to is None:
-                e.broken = True
-            elif not to.isdir:
-                e.size = to.size
-        # The open tarfile for read(), opened when the first file is needed.
-        self.tar = None
+        self.resolve(links)
+        # The open tarfile for read() is in here, opened when the first file is needed. Each thread has its
+        # own: a file can be viewed while a job is copying from the same tar, and with a shared one they
+        # would move each other's position in the file.
+        self.open_tar = threading.local()
 
     def read(self, e):
         """File object for one file.
@@ -846,11 +880,12 @@ class TarFS(Tree):
         The tar stays open for the next one. A compressed tar can then continue where it was, as long as
         files are read in order, instead of unpacking from the start for every file.
         """
-        if self.tar is None:
-            self.tar = tarfile.open(self.file, "r:*")
+        tar = getattr(self.open_tar, "tar", None)
+        if tar is None:
+            tar = self.open_tar.tar = tarfile.open(self.file, "r:*")
         # A link is followed. KeyError: to something that is not in the tar. RecursionError: in a circle.
         try:
-            f = self.tar.extractfile(e.raw)
+            f = tar.extractfile(e.raw)
         except (KeyError, RecursionError):
             f = None
         # extractfile itself gives None for what has no contents, such as a device or pipe.
@@ -1137,11 +1172,14 @@ class ShellFS(FS):
     # The raw string leaves "\0" as it is: find turns it into the zero byte, not Python.
     FMT = r"-printf '%y\0%Y\0%s\0%T@\0%m\0%u\0%g\0%l\0%f\0'"
 
+    # Letters of %Y that need their own file type in the mode: pipe, socket, block and character device.
+    SPECIAL = {"p": stat.S_IFIFO, "s": stat.S_IFSOCK, "b": stat.S_IFBLK, "c": stat.S_IFCHR}
+
     def _parse(self, data):
         """Turn output in the format FMT into a list of Entry objects.
 
         surrogateescape keeps bytes that are not UTF-8 in a form that goes back unchanged later on. The
-        mode only tells folders from the rest: a device, pipe or socket gets the type of a normal file.
+        mode has the type of what is behind a link; if there is nothing there, that of a normal file.
         """
         f = data.decode("utf-8", "surrogateescape").split("\0")
         out = []
@@ -1156,7 +1194,7 @@ class ShellFS(FS):
                 name,
                 int(size),
                 float(mt),
-                int(mode, 8) | (stat.S_IFDIR if d else stat.S_IFREG),
+                int(mode, 8) | (stat.S_IFDIR if d else self.SPECIAL.get(yy, stat.S_IFREG)),
                 d,
                 y == "l",
                 l,
@@ -1182,9 +1220,6 @@ class ShellFS(FS):
 
         Asking folder by folder would take a round trip for each. status is called once at the start, so
         Esc cannot stop the command itself. Links are not followed.
-
-        One difference: if path itself does not exist or cannot be read, there is no error here but an
-        empty result, because find then ends with code 1 as well (see below).
         """
         status(path)
         # find exits with 1 if anything went wrong on the way, for example a folder that was deleted in the
@@ -1197,9 +1232,11 @@ class ShellFS(FS):
         #   without the start folder.
         #
         # Other folders print nothing; find just goes into them. The last part, || [ $? = 1 ], turns
-        # exit code 1 into success; other codes are still errors.
+        # exit code 1 into success; other codes are still errors. That would also hide that the start
+        # folder itself is missing or can't be read, so ls tries that first and gives the error message.
+        q = shlex.quote(path.rstrip("/") + "/")
         text = self.run(
-            f"LC_ALL=C find {shlex.quote(path.rstrip('/') + '/')} -mindepth 1 "
+            f"LC_ALL=C ls {q} >/dev/null || exit 1; LC_ALL=C find {q} -mindepth 1 "
             r"\( -type d ! -readable -printf 'unreadable\0000\0\0%P/\0' -prune \) -o "
             r"\( ! -type d -printf '%y\0%s\0%l\0%P\0' \) 2>/dev/null || [ $? = 1 ]"
         )
@@ -1271,14 +1308,23 @@ class ShellFS(FS):
 
         So an error is known before anything is used, and the caller can read from any position. With
         "<" the shell opens the file, so a name starting with "-" is no problem for cat.
+
+        A device, pipe or socket is refused, with exit code 9: reading a pipe would wait for ever, and a
+        device may never end. A folder is left to cat, which has a clear message for it.
         """
+        q = shlex.quote(path)
         # The common temporary folder of this run, as in SevenFS.read.
         f = tempfile.TemporaryFile(dir=os.path.dirname(tmpdir()))
         r = subprocess.run(
-            self.argv(f"cat < {shlex.quote(path)}"), stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.PIPE
+            self.argv(f"[ -e {q} ] && [ ! -f {q} ] && [ ! -d {q} ] && exit 9; cat < {q}"),
+            stdin=subprocess.DEVNULL,
+            stdout=f,
+            stderr=subprocess.PIPE,
         )
         if r.returncode:
             f.close()
+            if r.returncode == 9:
+                raise OSError(T("special file (device, pipe or socket)"))
             raise OSError(r.stderr.decode("utf-8", "replace").strip()[-300:])
         f.seek(0)
         return f
@@ -1297,8 +1343,9 @@ class ShellFS(FS):
         touch = f"touch -d @{int(mtime)} {t}" if mtime else ":"
         # The length check stops an aborted copy from replacing the destination.
         # A link stays a link: its target is written. An existing file keeps its owner and mode. For the
-        # SELinux label, chcon copies that of the existing file; restorecon then gives the file, new or
-        # not, the label that belongs to its place, where that is possible.
+        # SELinux label, chcon copies that of the existing file, which can be a special one that somebody has
+        # chosen. A new file, or one where that fails, gets the label that belongs to its place, from
+        # restorecon.
         # Line by line (d is the real destination, {t} the temporary file):
         #
         # - readlink -f follows links to the final place; it fails if the folder does not exist
@@ -1306,19 +1353,20 @@ class ShellFS(FS):
         #   part is removed and the command fails
         # - existing file: --reference copies owner, mode and SELinux context from it. Failures of chown
         #   and chcon are ignored, as a normal user may not always do that. chmod comes after chown,
-        #   which can clear bits of the mode
+        #   which can clear bits of the mode. label is not empty if restorecon has to do its work
         # - touch -d @N sets the time, in seconds since 1970; mv -f never asks, and -T treats the
-        #   destination as a file, never as a folder to move into
+        #   destination as a file, never as a folder to move into. If that fails, the part is removed
         # - restorecon only exists on systems with SELinux; ":" at the end makes sure that this last
         #   step never counts as a failure
         cmd = f"""d=$(readlink -f -- {shlex.quote(path)}) && [ -n "$d" ] || exit 1
             cat > {t} && [ "$(wc -c < {t})" -eq {size} ] || {{ rm -f {t}; echo incomplete >&2; exit 1; }}
+            label=1
             if [ -e "$d" ]; then
                 chown --reference="$d" {t} 2>/dev/null; chmod --reference="$d" {t}
-                chcon --reference="$d" {t} 2>/dev/null
+                chcon --reference="$d" {t} 2>/dev/null && label=
             else chmod {m} {t}; fi
-            {touch} && mv -fT -- {t} "$d" || exit 1
-            [ -z "$(command -v restorecon)" ] || restorecon -- "$d" 2>/dev/null || :"""
+            {touch} && mv -fT -- {t} "$d" || {{ rm -f {t}; exit 1; }}
+            [ -z "$label" ] || [ -z "$(command -v restorecon)" ] || restorecon -- "$d" 2>/dev/null || :"""
         # Errors go to a file. With a pipe that nobody reads during the copy, both sides could end up
         # waiting for each other.
         with tempfile.TemporaryFile() as err:

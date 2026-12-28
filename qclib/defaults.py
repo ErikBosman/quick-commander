@@ -56,7 +56,7 @@ qc() {
     t=$(mktemp) || return
     command qc --cwd-file "$t" "$@"
     d=$(cat -- "$t"); rm -f -- "$t"
-    [ -d "$d" ] && [ "$d" != "$PWD" ] && cd -- "$d"
+    if [ -d "$d" ] && [ "$d" != "$PWD" ]; then cd -- "$d"; fi
 }
 """
 

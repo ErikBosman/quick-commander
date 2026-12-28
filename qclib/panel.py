@@ -74,14 +74,19 @@ def natural(s):
     """Sort key that puts "file2" before "file10", without looking at upper or lower case.
 
     The name is split into pieces of text and pieces of digits, and each piece becomes a
-    tuple (kind, number, text): (0, number, "") for digits and (1, 0, text) for text. A number is
-    thus compared with a number, never with text, which Python would refuse with a TypeError.
+    tuple (kind, length, text): (0, number of digits, digits) for digits and (1, 0, text) for text. A
+    number is thus only compared with a number. Without zeros in front, the one with more digits is
+    the larger, and with equally many the order of the digits decides. int() is not used, because it
+    refuses numbers of more than 4300 digits, which can occur in a name with a long path.
     Because the group in the pattern is a capturing one, re.split() also returns the digits
     themselves. The result always starts with text, if need be the empty string.
     """
-    # isdigit() is also true for characters such as a raised 2, which int() does not accept; the
-    # pattern leaves those in the text pieces, and isascii() keeps them away from int().
-    return [(0, int(p), "") if p.isdigit() and p.isascii() else (1, 0, p) for p in re.split(r"([0-9]+)", s.lower())]
+    out = []
+    for i, p in enumerate(re.split(r"([0-9]+)", s.lower())):
+        # Text and digits take turns, so every second piece is a number.
+        digits = p.lstrip("0")
+        out.append((0, len(digits), digits) if i % 2 else (1, 0, p))
+    return out
 
 
 def owner(i, group=False):
