@@ -14,14 +14,15 @@ import signal
 import socket
 import struct
 import subprocess
+import threading
 import time
 from collections import deque
 
 from .i18n import T
 from .term import Mouse, clean, cut, fit, fit_mid, human, swidth, ui
-from .tools import mounts
+from .tools import mounts, view_text
 from .vfs import LOCAL
-from .widgets import ask, error, modal
+from .widgets import ask, busy, error, modal
 
 BLOCKS = " ▁▂▃▄▅▆▇█"
 TICKS = os.sysconf("SC_CLK_TCK")
@@ -425,7 +426,7 @@ class Network(Screen):
     """Connections of this computer: speed, addresses and who uses them."""
 
     title = "Network overview"
-    keys = "Tab system   ←/→ connection   F10 close"
+    keys = "Tab services   ←/→ connection   F10 close"
 
     def __init__(self):
         super().__init__()
@@ -548,6 +549,127 @@ class Network(Screen):
             self.sel = self.names[i % len(self.names)]
 
 
+def parse_units(text, own):
+    """systemctl's JSON as [(rank, name, state, description, own)]; failed ones have rank 0."""
+    out = []
+    for u in json.loads(text or "[]"):
+        rank = 0 if "failed" in (u["active"], u["sub"]) else 2 if u["sub"] == "running" else 3
+        rank = 1 if u["active"] in ("activating", "reloading", "deactivating") else rank
+        out.append((rank, u["unit"].removesuffix(".service"), u["sub"], u.get("description") or "", own))
+    return out
+
+
+class Services(Screen):
+    """Services of systemd, the failed ones first, with the log of the chosen one below.
+
+    systemctl and journalctl can be slow, so a thread reads them and the screen shows the
+    latest answer. This screen only looks; starting and stopping is done with systemctl.
+    """
+
+    title = "Services and log"
+    keys = "Tab system   Enter whole log   E errors   F10 close"
+
+    def __init__(self):
+        super().__init__()
+        self.units, self.sel, self.log = None, None, ("", [])
+        self.reading, self.read_at = False, 0
+
+    def sample(self):
+        if not self.reading and time.monotonic() - self.read_at > 5:
+            self.start()
+
+    def start(self):
+        self.reading = True
+        threading.Thread(target=self.fetch, daemon=True).start()
+
+    @staticmethod
+    def output(*cmd):
+        """What a command prints; its error message if that is all there is."""
+        try:
+            r = subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL, timeout=20)
+            return (r.stdout.strip() or r.stderr.strip()).decode("utf-8", "replace")
+        except (OSError, subprocess.SubprocessError) as e:
+            return str(e)
+
+    def journal(self, unit, lines):
+        scope = ["--user"] if unit[4] else []
+        return self.output("journalctl", *scope, "-u", unit[1], "-b", "-n", str(lines), "--no-pager", "-o", "short")
+
+    def fetch(self):
+        try:
+            units = []
+            for own in (False, True):
+                scope = ["--user"] if own else []
+                cmd = ["systemctl", *scope, "list-units", "--type=service", "--output=json", "--no-pager"]
+                try:
+                    units += parse_units(self.output(*cmd), own)
+                except (ValueError, KeyError, TypeError):
+                    pass  # no systemd, or not for this user
+            self.units = sorted(units, key=lambda u: (u[0], u[1].lower()))
+            if self.units:
+                unit = self.unit()
+                self.log = (self.id(unit), clean_lines(self.journal(unit, 200)))
+        finally:
+            self.read_at, self.reading = time.monotonic(), False
+
+    @staticmethod
+    def id(unit):
+        return unit[1], unit[4]
+
+    def unit(self):
+        """The chosen service; it stays the same one when the list changes."""
+        return next((u for u in self.units if self.id(u) == self.sel), self.units[0])
+
+    def move(self, d):
+        if self.units and d:
+            i = self.units.index(self.unit())
+            self.sel = self.id(self.units[max(0, min(len(self.units) - 1, i + d))])
+
+    def body(self):
+        h, w = ui.h - 2, ui.w
+        top = h // 2
+        bad = sum(u[0] == 0 for u in self.units or [])
+        self.box(1, 0, top, w, f"{T('Services')} ({len(self.units or [])})   {T('Failed: {0}').format(bad)}")
+        self.rows = top - 3
+        if not self.units:
+            text = T("Reading…") if self.units is None else T("There is no systemd here.")
+            return ui.put(3, 2, text, "dim", w - 4)
+        unit = self.unit()
+        i = self.units.index(unit)
+        self.top = max(0, min(self.top, i, len(self.units) - self.rows))
+        self.top = max(self.top, i - self.rows + 1)
+        nw = min(36, w // 3)
+        ui.put(2, 1, " " + fit(T("Name"), nw) + fit(T("State"), 12) + T("Description"), "head", w - 2)
+        for r, u in enumerate(self.units[self.top : self.top + self.rows]):
+            st = "cur" if u is unit else ("bad", "sel", "panel", "dim")[u[0]]
+            mark = "!" if u[0] == 0 else " "  # not by colour alone
+            text = mark + fit(cut(clean(u[1]), nw - 1), nw) + fit(u[2], 12) + clean(u[3])
+            ui.put(3 + r, 1, text + (f" ({T('yours')})" if u[4] else ""), st, w - 2)
+        self.box(1 + top, 0, h - top, w, T("Log of {0}").format(unit[1]))
+        ready = self.log[0] == self.id(unit)
+        if not ready and not self.reading:
+            self.start()
+        rows = h - top - 2
+        for r, line in enumerate(self.log[1][-rows:] if ready else [T("Reading…")]):
+            ui.put(2 + top + r, 1, " " + line, "text", w - 2)
+
+    def key(self, k):
+        if k == "enter" and self.units:
+            unit = self.unit()
+            text = busy(T("Log"), lambda task: self.journal(unit, 5000))
+            if text is not None:
+                view_text(T("Log of {0}").format(unit[1]), text)
+        elif k in ("e", "E"):
+            cmd = ["journalctl", "-b", "-p", "err", "-n", "5000", "--no-pager", "-o", "short"]
+            text = busy(T("Log"), lambda task: self.output(*cmd))
+            if text is not None:
+                view_text(T("Errors since this computer started"), text)
+
+
+def clean_lines(text):
+    return [clean(line) for line in text.split("\n")]
+
+
 def user(uid):
     try:
         return pwd.getpwuid(uid)[0]
@@ -555,9 +677,8 @@ def user(uid):
         return str(uid)
 
 
-def show(network=False):
-    """Run the screens; Tab goes from one to the other. Both keep their history until Esc."""
-    screens = [System(), Network()]
-    i = int(network)
+def show(i=0):
+    """Run the screens; Tab goes from one to the next. They keep their history until Esc."""
+    screens = [System(), Network(), Services()]
     while modal(screens[i], screens[i].loop, 0.5) == "next":
-        i = 1 - i
+        i = (i + 1) % len(screens)

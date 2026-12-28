@@ -13,11 +13,10 @@ import shutil
 import time
 from urllib.parse import quote, unquote_to_bytes
 
+from . import undo
 from .i18n import T
 from .term import cut, fit_mid, human, ui
 from .widgets import ask, busy, choose, error, message, prompt
-
-TRASHED = []  # deleted in this session, for Ctrl+Z: stack of lists of (file, info, original)
 
 
 def _home():
@@ -70,28 +69,6 @@ def trash(path):
         os.unlink(info)
         raise
     return dst, info, path
-
-
-def undo_trash():
-    """Restore the last batch from the trash. (count, errors)"""
-    if not TRASHED:
-        return 0, [T("There is nothing to restore.")]
-    n, errs, left = 0, [], []
-    for item in TRASHED.pop():
-        dst, info, orig = item
-        try:
-            if os.path.lexists(orig):
-                raise OSError(T("{0} exists again").format(orig))
-            os.makedirs(os.path.dirname(orig), exist_ok=True)
-            os.rename(dst, orig)
-            os.unlink(info)
-            n += 1
-        except OSError as e:
-            errs.append(str(e))
-            left.append(item)
-    if left:
-        TRASHED.append(left)
-    return n, errs
 
 
 # ---------------------------------------------------------------- the trash as a whole
@@ -151,11 +128,6 @@ def contents():
     return sorted(out, key=lambda i: i[0], reverse=True)
 
 
-def _forget(file):
-    """Ctrl+Z must not look for something that is no longer in the trash."""
-    TRASHED[:] = [b for b in ([i for i in batch if i[0] != file] for batch in TRASHED) if b]
-
-
 def restore(item, to):
     _, _, file, info, _ = item
     if os.path.lexists(to):
@@ -168,7 +140,7 @@ def restore(item, to):
             raise
         shutil.move(file, to)
     os.unlink(info)
-    _forget(file)
+    undo.forget(file)
 
 
 def erase(items, task=None):
@@ -183,7 +155,7 @@ def erase(items, task=None):
             else:
                 os.unlink(file)
             os.unlink(info)
-            _forget(file)
+            undo.forget(file)
         except OSError as e:
             errs.append(f"{orig}: {e.strerror or e}")
     return errs

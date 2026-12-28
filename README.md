@@ -38,23 +38,32 @@ or `cd word`, take you back.
 
 **Files** — copy and move with progress, pause and background mode; instant on
 btrfs/xfs thanks to reflinks; an aborted copy leaves the old file intact. F8 uses
-the desktop trash, Ctrl+Z restores what you deleted in this session, and Alt+Del shows
+the desktop trash, Ctrl+Z takes back deleting, moving and renaming, and Alt+Del shows
 the whole trash, to restore, delete or empty. Copies can be checked afterwards: QC reads
-them back and compares them with the source.
+them back and compares them with the source. Copies in the background wait for each
+other, which is faster on one disk; N starts one right away.
+
+**USB sticks** — Alt+F1 also lists disks that are not mounted: Enter mounts one, Del
+removes it safely. This uses `udisksctl`, like the desktop, so no root is needed.
+
+**Git** — Ctrl+F8 lists what changed: look at the differences, choose files with Space,
+commit, and browse the history.
 
 **Archives as folders** — zip (writable too), tar.*, and through 7z also 7z, rar,
 iso, rpm, deb and more. **C64**: open d64, d71 and d81 images, and read BASIC
 listings of `.prg` files with F3.
 
 **SSH** — browse other computers and copy both ways. The other side needs GNU
-`find` (so Linux).
+`find` (so Linux). *Compare folders* can check a whole backup by contents: the other
+computer calculates its own checksums, so no files travel.
 
 **Root when needed** — may you not write somewhere? QC offers to go on as root through
 `sudo`, after a clear warning; Ctrl+X switches by hand. The panel title turns red, and QC itself never runs
 as root: only the separate commands do.
 
 **System and network** — Ctrl+V shows processor, memory, disks and programs live; Tab
-goes to the network, with speeds, addresses, connections and listening ports. C, M, N
+goes to the network, with speeds, addresses, connections and listening ports, and then
+to the systemd services: failed ones first, each with its log. C, M, N
 and P sort the programs by processor, memory, name or number.
 
 **Help with commands** — `?` on the command line lists examples of terminal commands,

@@ -10,11 +10,13 @@ How the modules fit together, from the bottom up:
   viewer, editor      F3 and F4
   panel               the file panels; git adds marks to them
   tools               find, compare, synchronize, rename, pack and so on
-  monitor, saver      system and network overview; screensaver
+  trashbin, undo      the desktop trash, and what Ctrl+Z can take back
+  drives, gitview     mounting USB sticks; the Git screen
+  monitor, saver      system, network and services; screensaver
   commands, visits, autostart, help, defaults    small helpers
   app                 the main screen: ties everything to keys and menus
 
 Only Python's standard library is used, so installing is copying files.
 """
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"

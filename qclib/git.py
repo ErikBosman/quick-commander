@@ -12,6 +12,8 @@ import os
 import subprocess
 import threading
 
+from .i18n import T
+
 RANK = "·+M!"  # ignored, new, modified, conflict: the last one wins
 _marks, _busy = {}, set()  # path -> {name: mark}; paths being read
 
@@ -66,30 +68,46 @@ def parse(out, prefix):
     return marks
 
 
-def _git(path, *args):
+def run(path, *args):
+    """Output of a git command that starts no other programs."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env["GIT_OPTIONAL_LOCKS"] = "0"  # only look, never write the index
     r = subprocess.run(
-        ["git", "-C", path, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", *args],
+        [
+            "git",
+            "-C",
+            path,
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "--literal-pathspecs",
+            *args,
+        ],
         capture_output=True,
         stdin=subprocess.DEVNULL,
         timeout=20,
         env=env,
     )
     if r.returncode:
-        raise OSError("git")
+        raise OSError("git: " + r.stderr.decode("utf-8", "replace").strip()[-300:])
     return r.stdout.decode("utf-8", "surrogateescape")
+
+
+def check(path):
+    """Refuse a repository with its own filters: even a status would start them."""
+    for line in run(path, "config", "--show-scope", "--name-only", "--list").split("\n"):
+        scope, _, name = line.partition("\t")
+        if scope in ("local", "worktree") and name.startswith("filter."):
+            raise OSError(T("This repository brings its own programs (filters). Use git itself here."))
 
 
 def _read(path):
     try:
-        for line in _git(path, "config", "--show-scope", "--name-only", "--list").split("\n"):
-            scope, _, name = line.partition("\t")
-            if scope in ("local", "worktree") and name.startswith("filter."):
-                raise OSError("the repository brings its own programs")
-        prefix = _git(path, "rev-parse", "--show-prefix").rstrip("\n")
+        check(path)
+        prefix = run(path, "rev-parse", "--show-prefix").rstrip("\n")
         _marks[path] = parse(
-            _git(
+            run(
                 path,
                 "status",
                 "--porcelain",

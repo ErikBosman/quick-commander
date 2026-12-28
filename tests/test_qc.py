@@ -17,7 +17,7 @@ import zipfile
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from qclib import ops, term, tools, trashbin, vfs, viewer, widgets  # noqa: E402
+from qclib import ops, term, tools, trashbin, undo, vfs, viewer, widgets  # noqa: E402
 from qclib.editor import Editor, write_file  # noqa: E402
 from qclib.panel import Panel, Tab, natural  # noqa: E402
 from qclib.vfs import LOCAL  # noqa: E402
@@ -28,7 +28,7 @@ class Base(unittest.TestCase):
         self.t = os.path.realpath(tempfile.mkdtemp(prefix="qc-t-"))
         self.addCleanup(shutil.rmtree, self.t, True)
         os.environ["XDG_DATA_HOME"] = self.p("data")
-        trashbin.TRASHED.clear()
+        undo.STACK.clear()
 
     def p(self, *a):
         return os.path.join(self.t, *a)
@@ -61,6 +61,12 @@ class Base(unittest.TestCase):
         left = [f for d, _, fs in os.walk(self.t) for f in fs if f.startswith(".qc-")]
         self.assertEqual(left, [], "temporary files left behind")
         return j
+
+    def undo(self, **k):
+        """Ctrl+Z; how many files went back."""
+        batch = undo.STACK.pop()
+        self.job("undo", LOCAL, [], LOCAL, pairs=batch, **k)
+        return len(batch) - (len(undo.STACK[-1]) if undo.STACK else 0)
 
 
 class Copy(Base):
@@ -154,9 +160,107 @@ class Copy(Base):
         self.assertFalse(os.path.exists(self.p("a é")))
         info = self.r("data/Trash/info/a é.trashinfo").decode()
         self.assertIn("Path=" + self.t + "/a%20%C3%A9\n", info)
-        self.assertEqual(trashbin.undo_trash(), (2, []))
+        self.assertEqual(self.undo(), 2)
         self.assertEqual((self.r("a é/f"), self.r("b/a é")), (b"1", b"2"))
         self.assertEqual(os.listdir(self.p("data/Trash/info")), [])
+
+    def test_undo_move(self):
+        self.w("a/f", "1")
+        self.w("a/map/g", "2")
+        self.w("b/x", "x")
+        self.job("move", LOCAL, [self.p("a/f"), self.p("a/map")], LOCAL, self.p("b"))
+        self.assertEqual(sorted(os.listdir(self.p("b"))), ["f", "map", "x"])
+        self.assertEqual(self.undo(), 2)
+        self.assertEqual((self.r("a/f"), self.r("a/map/g"), os.listdir(self.p("b"))), (b"1", b"2", ["x"]))
+        # To another disk everything is copied; a new folder must still go back as a whole.
+        with mock.patch.object(ops.os, "rename", side_effect=OSError(errno.EXDEV, "")):
+            self.job("move", LOCAL, [self.p("a/map")], LOCAL, self.p("b"))
+        self.assertEqual(undo.STACK, [[(self.p("b/map"), None, self.p("a/map"))]])
+        self.assertEqual((self.undo(), self.r("a/map/g")), (1, b"2"))
+        # Something new in the old place is not overwritten, and can be tried again.
+        self.job("move", LOCAL, [self.p("a/f")], LOCAL, self.p("b"))
+        self.w("a/f", "new")
+        self.assertEqual(self.undo(answers=["skip"]), 0)
+        self.assertEqual((self.r("a/f"), self.r("b/f"), len(undo.STACK)), (b"new", b"1", 1))
+
+    def test_undo_swap(self):
+        """After a multi-rename that swaps two names."""
+        self.w("a", "was b")
+        self.w("b", "was a")
+        undo.add([(self.p("b"), None, self.p("a")), (self.p("a"), None, self.p("b"))])
+        self.assertEqual(self.undo(), 2)
+        self.assertEqual((self.r("a"), self.r("b"), os.listdir(self.t).__len__()), (b"was a", b"was b", 2))
+
+    def test_queue(self):
+        self.w("a", "1")
+        slow = ops.Job("copy", LOCAL, [self.p("a")], LOCAL, self.p("b"), into=False)
+        slow.paused = True
+        second = ops.Job("copy", LOCAL, [self.p("a")], LOCAL, self.p("c"), into=False)
+        other = ops.Job("trash", LOCAL, [self.p("a")])
+        self.addCleanup(ops.JOBS.clear)
+        ops.start(slow, view=False)
+        ops.start(second, view=False)
+        self.assertTrue(second.waiting and not other.waiting)
+        self.assertFalse(os.path.exists(self.p("c")))
+        slow.paused = False
+        second.join(5)
+        self.assertEqual((self.r("b"), self.r("c")), (b"1", b"1"))
+
+    def test_compare_trees(self):
+        """Also through a shell, as over SSH."""
+        fake = self.w("sudo", '#!/bin/sh\nshift 2\nexec "$@"\n')
+        os.chmod(fake, 0o755)
+        for side in "ab":
+            self.w(side + "/same", "1")
+            self.w(side + "/sub/odd \\ na\nme", "2")
+            self.w(side + "/-n", side)
+            os.symlink("same", self.p(side, "link"))
+        self.w("a/sub/l")
+        self.w("b/r r")
+        want = [("different", "-n"), ("right", "r r"), ("left", "sub/l")]
+        with mock.patch.object(vfs.SudoFS, "SUDO", fake):
+            for fs in (LOCAL, vfs.SudoFS()):
+                left, right = (mock.Mock(fs=f, path=self.p(d)) for f, d in ((LOCAL, "a"), (fs, "b")))
+                diff, n, size = tools.differences(left, right, widgets.Task())
+                self.assertEqual((sorted(diff), n, size), (sorted(want), 2, 2))
+
+    def test_drives(self):
+        from qclib import drives
+
+        stick = '{"path":"/dev/sdb","type":"disk","fstype":null,"hotplug":true,"tran":"usb","children":[%s]}'
+        part = '{"path":"/dev/sdb%d","type":"part","fstype":"vfat","label":"X","size":5,"mountpoints":[%s]}'
+        for mounts, want in (("null", True), ('"/run/media/me/X"', True), ('"/boot/efi"', False)):
+            d = drives.parse('{"blockdevices":[' + stick % (part % (1, mounts)) + "]}")
+            self.assertEqual((d[0]["removable"], len(d[0]["parts"])), (want, 1))
+
+    def test_git_screen(self):
+        from qclib import gitview
+
+        g = lambda *a: subprocess.run(
+            ["git", "-C", self.t, "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True
+        )
+        g("init", "-q", ".")
+        self.w("new", "1\n")
+        row = gitview.changes(self.t)[0]
+        self.assertEqual(gitview.label(row), "  +  new")
+        gitview.toggle(self.t, row)
+        self.assertEqual(gitview.label(gitview.changes(self.t)[0]), "√ +  new")
+        self.assertIn("+1", gitview.diff(self.t, gitview.changes(self.t)[0]))
+        gitview.toggle(self.t, gitview.changes(self.t)[0])  # out again, before the first commit
+        self.assertEqual(gitview.changes(self.t)[0][:2], ("?", "?"))
+        g("add", "new")
+        g("commit", "-qm", "x")
+        g("mv", "new", "old")
+        row = gitview.changes(self.t)[0]
+        self.assertEqual(gitview.label(row), "√ R  new → old")
+        gitview.toggle(self.t, row)
+        self.assertEqual({gitview.label(r) for r in gitview.changes(self.t)}, {"  -  new", "  +  old"})
+
+    def test_services(self):
+        from qclib import monitor
+
+        text = '[{"unit":"a.service","active":"failed","sub":"failed"},{"unit":"b.service","active":"active","sub":"running"}]'
+        self.assertEqual([u[:3] for u in monitor.parse_units(text, False)], [(0, "a", "failed"), (2, "b", "running")])
 
     def test_trash_contents(self):
         for n in ("a é", "map/x", "stay"):
@@ -172,7 +276,7 @@ class Copy(Base):
         self.assertEqual((self.r("again"), self.r("a é")), ("a é".encode(), b"other"))
         self.assertEqual(trashbin.erase([here()["map"]], widgets.Task()), [])
         self.assertEqual(set(here()), {"stay"})
-        self.assertEqual(trashbin.undo_trash(), (1, []))  # only what is still there
+        self.assertEqual(self.undo(), 1)  # only what is still there
         self.assertEqual(self.r("stay"), b"stay")
 
     def test_trash_foreign_disk(self):
@@ -226,7 +330,7 @@ class Copy(Base):
         )
         self.assertEqual((self.r("b/d/n"), self.r("b/f")), (b"1", b"new"))
         self.assertFalse(os.path.exists(self.p("b/gone")))
-        self.assertEqual(trashbin.undo_trash()[0], 1)
+        self.assertEqual(self.undo(), 1)
 
 
 class Archives(Base):
@@ -614,7 +718,7 @@ class Translations(unittest.TestCase):
         for title, rows in (h.MAIN, h.VIEWER, h.EDITOR):
             out |= {title} | {r if isinstance(r, str) else r[1] for r in rows}
         out |= {d for _, d in commands.COMMANDS}
-        out |= {getattr(c, a) for c in (monitor.System, monitor.Network) for a in ("title", "keys")}
+        out |= {getattr(c, a) for c in (monitor.System, monitor.Network, monitor.Services) for a in ("title", "keys")}
         out |= {n for _, n in panel.SORTS + panel.MODES + saver.KINDS} | set(ops.Job.TITLES.values())
         out |= {n for n, _ in term.THEMES.values()} | set(re.findall(r"@([^@\n]+)@", defaults.MENU_DEFAULT))
         return out - {"QUICKCOMMANDER", "Commodore 64"}

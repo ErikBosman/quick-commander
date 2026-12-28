@@ -17,7 +17,22 @@ import termios
 import time
 import tty
 
-from . import __version__, autostart, commands, git, i18n, monitor, ops, saver, tools, trashbin, vfs
+from . import (
+    __version__,
+    autostart,
+    commands,
+    drives,
+    git,
+    gitview,
+    i18n,
+    monitor,
+    ops,
+    saver,
+    tools,
+    trashbin,
+    undo,
+    vfs,
+)
 from .defaults import ASSOC_DEFAULT, MENU_DEFAULT, SHELL_INIT, USAGE
 from .editor import Editor, write_file
 from .help import show as show_help
@@ -42,6 +57,7 @@ class App:
         "saver_min": 5,
         "pause": True,
         "trash": True,
+        "queue": True,
         "menubar": True,
         "ext_editor": False,
         "confirm_exit": False,
@@ -93,6 +109,7 @@ class App:
         self.branch = ("", None)
         self.quit = False
         ui.theme = self.cfg["theme"]
+        ops.queue = self.cfg["queue"]
         self.keys = self.keymap()
 
     # ---- basics
@@ -846,12 +863,17 @@ class App:
             c.goto(focus)
 
     def undo(self):
-        n, errs = trashbin.undo_trash()
-        self.reload()
-        if errs:
-            error("\n".join(errs), T("Restore"))
-        else:
-            message(T("Restore"), T("{0} item(s) restored from the trash.").format(n))
+        """Ctrl+Z: take back the last time something was deleted, moved or renamed."""
+        if not undo.STACK:
+            return message(T("Undo"), T("There is nothing to restore."))
+        batch = undo.STACK[-1]
+        rows = [f"  {fit_mid(was, 64)}" for _, _, was in batch[:8]]
+        if len(batch) > 8:
+            rows.append(T("\n  … and {0} more").format(len(batch) - 8).strip("\n"))
+        what = T("Restore from the trash ({0}):") if batch[0][1] else T("Move or rename back to ({0}):")
+        if ask(T("Undo"), what.format(len(batch)) + "\n" + "\n".join(rows), width=74) == 0:
+            undo.STACK.remove(batch)
+            self.start(ops.Job("undo", LOCAL, [], LOCAL, pairs=batch))
 
     def trash_screen(self):
         trashbin.show()
@@ -1020,6 +1042,13 @@ class App:
             f = LOCAL.free(mp)
             rows.append(T("{0} {1} free  {2}").format(fit(mp, 28), f"{(human(f[0]) if f else ''):>7}", typ))
             dest.append(mp)
+        disks = drives.disks()
+        for d in disks:
+            for f in d["parts"]:
+                if not f["mounts"]:
+                    size = f"{human(f['size']):>7}  {f['type']}"
+                    rows.append(f"{fit(f['label'] or f['path'], 28)} {size}  ({T('not mounted')})")
+                    dest.append(f)
         for h in self.hot:
             rows.append(f"★ {h}")
             dest.append(h)
@@ -1027,14 +1056,44 @@ class App:
         dest.append(self.trash_screen)
         rows.append(T("SSH connection…"))
         dest.append(None)
-        j, _ = choose(T("Go to"), rows)
+        out = {m: d for d in disks if d["removable"] for f in d["parts"] for m in f["mounts"]}
+        rows = ["⏏ " + r if isinstance(t, str) and t in out else "  " + r for r, t in zip(rows, dest)]
+        j, k = choose(T("Go to"), rows, keys=("del",), footer=T("Enter go to   Del safely remove ⏏"))
         if j is None:
             return
+        if k == "del":
+            return self.eject(out[dest[j]]) if isinstance(dest[j], str) and dest[j] in out else None
+        if isinstance(dest[j], dict):
+            return self.cd(drives.mount(dest[j]["path"], self.suspend), LOCAL, panel=p)
         if dest[j] is None:
             return self.ssh(p)
         if callable(dest[j]):
             return dest[j]()
         self.cd(dest[j], LOCAL, panel=p)
+
+    def eject(self, disk):
+        """Safely remove a disk. The panels leave it first."""
+        for p in self.p:
+            for t in p.tabs:
+                here = self.local_path(t) + "/"
+                if any(here.startswith(m + "/") for f in disk["parts"] for m in f["mounts"]):
+                    t.fs, t.path, t.cur, t.top = LOCAL, os.path.expanduser("~"), 0, 0
+            p.load()
+        drives.remove(disk, self.suspend)
+        message(T("Safely remove"), T("You can take out the disk now."))
+
+    def git_screen(self):
+        if self.need_local():
+            gitview.show(self.cur.path, self.suspend)
+            self.reload()
+
+    def compare_dirs(self):
+        r = tools.compare_dirs(*self.p)
+        if r:  # chosen from the list of differences: go there
+            p, path = self.p[r[0]], r[1].rstrip("/")
+            self.a = r[0]
+            full = p.fs.join(p.path, path)
+            self.cd(posixpath.dirname(full), p.fs, posixpath.basename(full), panel=p)
 
     def ssh(self, p=None):
         """Choose a computer, from ~/.ssh/config or used before, and connect the panel to it."""
@@ -1233,6 +1292,7 @@ class App:
             T("Settings"),
             [
                 ("check", "trash", T("F8 uses the trash"), c["trash"]),
+                ("check", "queue", T("Copy tasks wait for each other"), c["queue"]),
                 ("check", "pause", T("Wait for a key after a command"), c["pause"]),
                 ("check", "hidden", T("Show hidden files"), OPT["hidden"]),
                 ("check", "dirsfirst", T("Folders first"), OPT["dirsfirst"]),
@@ -1252,6 +1312,7 @@ class App:
             OPT["hidden"], OPT["dirsfirst"] = v.pop("hidden"), v.pop("dirsfirst")
             auto = v.pop("autostart")
             c.update(v)
+            ops.queue = c["queue"]
             self.save()
             self.reload()
             autostart.enable(auto)
@@ -1386,7 +1447,11 @@ class App:
         if not run:
             return message(T("Background tasks"), T("No tasks are running."))
         i, _ = choose(
-            T("Background tasks"), [f"{j.title}  {j.stats()[0] * 100:.0f}%  {fit_mid(j.cur, 40)}" for j in run]
+            T("Background tasks"),
+            [
+                f"{j.title}  {T('waiting') if j.waiting else format(j.stats()[0], '.0%')}  {fit_mid(j.cur, 40)}"
+                for j in run
+            ],
         )
         if i is not None:
             ops.watch(run[i])
@@ -1458,7 +1523,7 @@ class App:
                     (T("New folder…"), "F7", self.mkdir),
                     (T("Delete"), "F8", self.delete),
                     (T("Delete permanently"), "Shift+F8", lambda: self.delete(True)),
-                    (T("Restore from trash"), "Ctrl+Z", self.undo),
+                    (T("Undo"), "Ctrl+Z", self.undo),
                     (T("Trash") + "…", "Alt+Del", self.trash_screen),
                     None,
                     (T("Pack…"), "Alt+F5", self.pack),
@@ -1483,9 +1548,10 @@ class App:
                     (T("Command history"), "Alt+F9", self.cmd_menu),
                     (T("Command help"), "?", self.cmd_help),
                     None,
-                    (T("Compare folders…"), "", lambda: tools.compare_dirs(*self.p)),
+                    (T("Compare folders…"), "", self.compare_dirs),
                     (T("Synchronize folders…"), "", self.sync),
                     (T("Compare files"), "", self.compare_files),
+                    ("Git…", "Ctrl+F8", self.git_screen),
                     (T("Multi-rename…"), "Ctrl+N", self.tool(tools.multi_rename)),
                     (T("Disk usage"), "", self.usage),
                     (T("Duplicate files"), "", self.duplicates),
@@ -1519,7 +1585,8 @@ class App:
                     (T("Close tab"), "Ctrl+W", self.close_tab),
                     None,
                     (T("System information"), "Ctrl+V", monitor.show),
-                    (T("Network overview"), "", lambda: monitor.show(True)),
+                    (T("Network overview"), "", lambda: monitor.show(1)),
+                    (T("Services and log"), "", lambda: monitor.show(2)),
                     (T("Key overview"), "F1", show_help),
                     (T("About QuickCommander"), "", self.about),
                 ],
@@ -1589,6 +1656,7 @@ class App:
             "c-f5": srt("time"),
             "c-f6": srt("size"),
             "c-f7": srt("none"),
+            "c-f8": self.git_screen,
             "a-f1": lambda: self.drives(0),
             "a-f2": lambda: self.drives(1),
             "a-f5": self.pack,

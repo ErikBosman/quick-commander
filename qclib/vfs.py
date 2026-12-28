@@ -7,9 +7,11 @@ going back up out of an archive.
 """
 
 import atexit
+import hashlib
 import io
 import os
 import posixpath
+import re
 import shlex
 import shutil
 import stat
@@ -124,6 +126,43 @@ class FS:
 
     def rename(self, a, b):
         self.readonly()
+
+    # ---- for comparing whole folders; status(text) shows progress and stops after Esc
+    def tree(self, path, status):
+        """{relative path: (kind, size or target of a link)} of everything that is not a folder."""
+        out = {}
+
+        def walk(p, rel):
+            status(p)
+            for e in self.list(p):
+                r = rel + e.name
+                if e.islink:
+                    out[r] = ("l", e.target)
+                elif not e.isdir:
+                    out[r] = ("f", e.size) if stat.S_ISREG(e.mode) or not stat.S_IFMT(e.mode) else ("special", 0)
+                else:
+                    try:
+                        walk(self.join(p, e.name), r + "/")
+                    except OSError:
+                        out[r + "/"] = ("unreadable", 0)
+
+        walk(path, "")
+        return out
+
+    def sums(self, path, names, status):
+        """{relative path: SHA-256}; a file that cannot be read is missing."""
+        out = {}
+        for n in names:
+            h = hashlib.sha256()
+            try:
+                with self.open(self.join(path, n)) as f:
+                    while b := f.read(1 << 20):
+                        status(n)
+                        h.update(b)
+                out[n] = h.hexdigest()
+            except OSError:
+                pass
+        return out
 
 
 # ---------------------------------------------------------------- local
@@ -609,6 +648,43 @@ class ShellFS(FS):
         q = shlex.quote(path.rstrip("/") + "/")
         return self._parse(self.run(f"LC_ALL=C find {q} -mindepth 1 -maxdepth 1 {self.FMT}"))
 
+    def tree(self, path, status):
+        status(path)
+        # find exits with 1 for a folder it may not read; those are in the list as "unreadable".
+        text = self.run(
+            f"LC_ALL=C find {shlex.quote(path.rstrip('/') + '/')} -mindepth 1 "
+            r"\( -type d ! -readable -printf 'unreadable\0000\0\0%P/\0' -prune \) -o "
+            r"\( ! -type d -printf '%y\0%s\0%l\0%P\0' \) 2>/dev/null || [ $? = 1 ]"
+        )
+        f = text.decode("utf-8", "surrogateescape").split("\0")
+        return {f[i + 3]: (f[i], f[i + 2] if f[i] == "l" else int(f[i + 1])) for i in range(0, len(f) - 4, 4)}
+
+    def sums(self, path, names, status):
+        """The other side does the calculating, so the files themselves never travel."""
+        out = {}
+        with tempfile.TemporaryFile() as todo:
+            todo.write("".join(f"./{n}\0" for n in names).encode("utf-8", "surrogateescape"))
+            todo.seek(0)
+            cmd = f"cd {shlex.quote(path)} && xargs -0 sha256sum"
+            p = subprocess.Popen(self.argv(cmd), stdin=todo, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            try:
+                for line in p.stdout:
+                    m = re.fullmatch(
+                        r"(\\?)([0-9a-f]{64}) [ *]\./(.*)\n", line.decode("utf-8", "surrogateescape"), re.S
+                    )
+                    if m:  # a name with odd characters is written with backslashes
+                        odd = {"\\\\": "\\", "\\n": "\n", "\\r": "\r"}
+                        n = re.sub(r"\\[\\nr]", lambda x: odd[x[0]], m[3]) if m[1] else m[3]
+                        out[n] = m[2]
+                        status(n)
+                if p.wait() == 255:
+                    raise OSError(T("the connection was lost"))
+            finally:
+                p.kill()
+                p.stdout.close()
+                p.wait()
+        return out
+
     def stat(self, path):
         q = shlex.quote(path)
         r = self._parse(self.run(f"if [ -e {q} ] || [ -L {q} ]; then LC_ALL=C find {q} -maxdepth 0 {self.FMT}; fi"))
@@ -686,6 +762,7 @@ class SshFS(ShellFS):
             raise OSError(T("invalid host name"))
         self.host, self.parent, self.home = host, parent, "/"
         run = os.environ.get("XDG_RUNTIME_DIR") or os.path.expanduser("~/.cache")
+        os.makedirs(run, 0o700, exist_ok=True)
         ctl = os.path.join(run, "qc-ssh-%C")
         self.base = [self.SSH, "-o", "ControlMaster=auto", "-o", f"ControlPath={ctl}", "-o", "ControlPersist=300"]
 

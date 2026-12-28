@@ -18,13 +18,16 @@ import tempfile
 import threading
 import time
 
+from . import undo
 from .i18n import T
 from .term import commas, fit, fit_mid, human, ui
-from .trashbin import TRASHED, trash
+from .trashbin import trash
 from .vfs import LOCAL, ShellFS
 from .widgets import Cancelled, Form, ask, modal, prompt
 
 JOBS = []
+QUEUED = ("copy", "move", "sync")  # these wait for each other: two at once make a disk slower
+queue = True  # setting
 CHUNK = 8 << 20
 
 
@@ -53,7 +56,7 @@ class _Reader:
 
 
 class Job(threading.Thread):
-    """kind: copy, move, trash, delete or sync."""
+    """kind: copy, move, trash, delete, sync or undo."""
 
     def __init__(
         self, kind, sfs, sources, dfs=None, dst="", follow=False, into=True, pairs=(), overwrite=None, verify=False
@@ -70,9 +73,17 @@ class Job(threading.Thread):
         self.question, self.answer, self._ev = None, None, threading.Event()
         self.error, self.finished, self.skipped = None, False, 0
         self.t0, self.background = time.monotonic(), False
-        self.trashed = []
+        self.moved = []  # for Ctrl+Z, see undo.py
+        self.before = []  # jobs that go first
 
-    TITLES = {"copy": "Copy", "move": "Move", "trash": "Move to trash", "delete": "Delete", "sync": "Synchronize"}
+    TITLES = {
+        "copy": "Copy",
+        "move": "Move",
+        "trash": "Move to trash",
+        "delete": "Delete",
+        "sync": "Synchronize",
+        "undo": "Undo",
+    }
 
     @property
     def title(self):
@@ -126,23 +137,60 @@ class Job(threading.Thread):
     # ---- execution
     def run(self):
         try:
+            while self.waiting:
+                self.check()
+                time.sleep(0.05)
+            self.t0 = time.monotonic()
             self._run()
         except Cancelled:
             pass
         except Exception as e:
             self.error = f"{type(e).__name__}: {e}"
         finally:
-            if self.trashed:
-                TRASHED.append(self.trashed)
+            undo.add(self.moved)
             self.finished = True
+
+    @property
+    def waiting(self):
+        return any(not j.finished for j in self.before)
+
+    def _undo(self):
+        """Put everything back, the last one first. What fails can be tried again with Ctrl+Z."""
+        todo, back = list(self.pairs), {i[2] for i in self.pairs}
+        self.moved = todo  # should it stop halfway
+        for n, (now, info, was) in enumerate(todo):
+            if now in back and info is None:  # a and b were swapped: free both names first
+                tmp = tempfile.mktemp(prefix=".qc-undo-", dir=os.path.dirname(now))
+                os.rename(now, tmp)
+                todo[n] = (tmp, info, was)
+        self.files = len(todo)
+
+        def put(now, info, was):
+            if os.path.lexists(was):
+                raise OSError(T("{0} exists again").format(was))
+            os.makedirs(os.path.dirname(was), exist_ok=True)
+            if self._item(LOCAL, now, LOCAL, was, True) is False:
+                return False
+            if info:
+                os.unlink(info)
+
+        left = list(todo)
+        try:
+            for item in reversed(todo):
+                if self.guard(item[2], lambda: put(*item)):
+                    left.remove(item)
+        finally:
+            self.moved = left
 
     def _run(self):
         """The work itself, by kind of job."""
+        if self.kind == "undo":
+            return self._undo()
         if self.kind == "trash":
             self.files = len(self.sources)
             for p in self.sources:
                 self.cur = p
-                self.guard(p, lambda: self.trashed.append(trash(p)))
+                self.guard(p, lambda: self.moved.append(trash(p)))
                 self.fdone += 1
             return
         if self.kind == "delete":
@@ -166,7 +214,7 @@ class Job(threading.Thread):
             self.policy = "over"
             for s, d in self.pairs:
                 if s is None:
-                    self.guard(d, lambda: self.trashed.append(trash(d)))
+                    self.guard(d, lambda: self.moved.append(trash(d)))
                     self.fdone += 1
                 else:
                     self.guard(d, lambda: os.makedirs(os.path.dirname(d), exist_ok=True))
@@ -264,6 +312,7 @@ class Job(threading.Thread):
             if os.path.lexists(d) and os.path.samestat(os.lstat(s), os.lstat(d)) and move and s != d:
                 if s.lower() == d.lower():  # only the letter case differs
                     os.rename(s, d)
+                    self.moved.append((d, None, s))
                     return
             if rs == rd and not e.islink:
                 raise OSError(T("source and destination are the same"))
@@ -279,6 +328,7 @@ class Job(threading.Thread):
             if move and both and not t:
                 try:
                     os.rename(s, d)
+                    self.moved.append((d, None, s))
                     self.fdone += 1
                     return
                 except OSError as x:
@@ -290,13 +340,15 @@ class Job(threading.Thread):
                     self.verify_clone(dfs, s, d)
                     return
                 dfs.mkdir(d)
-            ok = True
+            ok, known = True, len(self.moved)
             for c in sfs.list(s):
                 ok = self.item(sfs, sfs.join(s, c.name), dfs, dfs.join(d, c.name), move) and ok
             if both and not t:
                 shutil.copystat(s, d)
             if move and ok:
                 os.rmdir(s)
+                if not t:  # a new folder goes back as a whole, not file by file
+                    self.moved[known:] = [(d, None, s)]
             return ok
         # file or link
         if t:
@@ -318,6 +370,7 @@ class Job(threading.Thread):
         if move and both:
             try:
                 os.rename(s, d)
+                self.moved.append((d, None, s))
                 self.advance(self.csize)
                 self.fdone += 1
                 return
@@ -350,6 +403,7 @@ class Job(threading.Thread):
                 self.verify_put(dfs, d, r.sum)
         if move:
             os.unlink(s)
+            self.moved.append((d, None, s))
         self.fdone += 1
 
     def conflict(self, sfs, s, e, dfs, d, t):
@@ -540,14 +594,24 @@ class JobView:
         y, x, iw = (ui.h - 11) // 2, (ui.w - w) // 2, w - 6
         ui.fill(y, x, 11, w, "dlg")
         ui.shadow(y, x, 11, w)
-        ui.frame(y, x + 1, 11, w - 2, "dlg", j.title + (T(" — paused") if j.paused else ""), "dlg.t")
+        ui.frame(
+            y,
+            x + 1,
+            11,
+            w - 2,
+            "dlg",
+            j.title + (T(" — paused") if j.paused else T(" — waiting") if j.waiting else ""),
+            "dlg.t",
+        )
         frac, speed, eta = j.stats()
-        ui.put(y + 2, x + 3, fit_mid(j.cur, iw), "dlg")
+        cur = T("Waiting for the task before this one") if j.waiting else j.cur
+        ui.put(y + 2, x + 3, fit_mid(cur, iw), "dlg")
 
         def gauge(yy, f):
             n = int(f * (iw - 5))
             ui.put(yy, x + 3, "█" * n + "░" * (iw - 5 - n) + f"{f * 100:4.0f}%", "dlg.t")
 
+        keys = T("Esc Abort   N Start now   B Background") if j.waiting else T("Esc Abort   P Pause   B Background")
         gauge(y + 3, min(1, j.cdone / j.csize) if j.csize else 0)
         gauge(y + 5, frac)
         if j.scanning:
@@ -563,7 +627,7 @@ class JobView:
                 "dlg",
                 iw,
             )
-        ui.put(y + 8, x + 3, fit(T("Esc Abort   P Pause   B Background"), iw, "^"), "dlg.dim")
+        ui.put(y + 8, x + 3, fit(keys, iw, "^"), "dlg.dim")
 
     def loop(self, k):
         j = self.job
@@ -573,6 +637,8 @@ class JobView:
             return True
         if k in ("p", "P", " "):
             j.paused = not j.paused
+        elif k in ("n", "N"):
+            j.before = []
         elif k in ("b", "B"):
             j.background = True
             return True
@@ -586,6 +652,8 @@ class JobView:
 
 def start(job, view=True):
     """Start a job; returns when it is done or goes to the background."""
+    if queue and job.kind in QUEUED:
+        job.before = [j for j in JOBS if j.kind in QUEUED and not j.finished]
     JOBS.append(job)
     job.start()
     job.join(0.12)

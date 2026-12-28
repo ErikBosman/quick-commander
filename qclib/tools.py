@@ -15,11 +15,12 @@ import subprocess
 import tarfile
 import time
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 
+from . import ops, undo
 from .i18n import T
-from . import ops
 from .panel import OPT, date, match, natural, owner
-from .term import commas, fit, fit_mid, human, ui
+from .term import commas, fit, fit_mid, human, swidth, ui
 from .vfs import LOCAL
 from .viewer import Viewer
 from .widgets import ask, busy, choose, error, form, message, modal, prompt
@@ -146,28 +147,46 @@ def compare_dirs(left, right):
         T("Compare folders"),
         [
             ("text", T("Files that differ are selected in both panels.")),
-            ("radio", "m", "", [T("Date and size (select the newest)"), T("Size only"), T("Full contents")], 0),
+            (
+                "radio",
+                "m",
+                "",
+                [
+                    T("Date and size (select the newest)"),
+                    T("Size only"),
+                    T("Full contents"),
+                    T("Full contents, with all subfolders (gives a list)"),
+                ],
+                0,
+            ),
         ],
     )
     if not v:
         return
-    if v["m"] == 2 and not (left.fs.local and right.fs.local):
-        return error(T("Contents can only be compared in local folders."))
+    if v["m"] == 3:
+        return compare_trees(left, right)
 
     def work(task):
         a = {e.name: e for e in left.entries if not e.isdir}
         b = {e.name: e for e in right.entries if not e.isdir}
         sa, sb = set(a) - set(b), set(b) - set(a)
+        if v["m"] == 2:
+            same = [n for n in set(a) & set(b) if a[n].size == b[n].size]
+            x, y = both_sums(left, right, same, task)
         for n in set(a) & set(b):
             task.status(n)
-            x, y = a[n], b[n]
-            d = x.mtime - y.mtime
-            if v["m"] == 0:
-                if d > 2 or (abs(d) <= 2 and x.size != y.size):
+            if v["m"] == 2:
+                if n not in x or x[n] != y.get(n):
                     sa.add(n)
-                if d < -2 or (abs(d) <= 2 and x.size != y.size):
                     sb.add(n)
-            elif x.size != y.size or (v["m"] == 2 and not same_content(left.full(x), right.full(y))):
+                continue
+            d = a[n].mtime - b[n].mtime
+            if v["m"] == 0:
+                if d > 2 or (abs(d) <= 2 and a[n].size != b[n].size):
+                    sa.add(n)
+                if d < -2 or (abs(d) <= 2 and a[n].size != b[n].size):
+                    sb.add(n)
+            elif a[n].size != b[n].size:
                 sa.add(n)
                 sb.add(n)
         return sa, sb
@@ -177,6 +196,62 @@ def compare_dirs(left, right):
         left.sel, right.sel = r
         if not r[0] and not r[1]:
             message(T("Compare"), T("The files in both folders are the same."))
+
+
+def both(left, right, fn):
+    """fn for both sides; at the same time if another computer does part of the work."""
+    with ThreadPoolExecutor(1 if left.fs.local and right.fs.local else 2) as pool:
+        a, b = pool.submit(fn, left), pool.submit(fn, right)
+        return a.result(), b.result()
+
+
+def both_sums(left, right, names, task):
+    return both(left, right, lambda p: p.fs.sums(p.path, names, task.status))
+
+
+def differences(left, right, task):
+    """(list of (what, relative path), number of equal files, their size) for two whole trees."""
+    a, b = both(left, right, lambda p: p.fs.tree(p.path, task.status))
+    names = [n for n in a if a[n] == b.get(n) and a[n][0] == "f"]  # only these need reading
+    x, y = both_sums(left, right, names, task)
+    out = []
+    for n in sorted(set(a) | set(b), key=natural):
+        if n not in b:
+            out.append(("left", n))
+        elif n not in a:
+            out.append(("right", n))
+        elif a[n][0] == "unreadable" or b[n][0] == "unreadable":
+            out.append(("unreadable", n))
+        elif a[n] != b[n]:
+            out.append(("different", n))
+        elif a[n][0] == "f" and (n not in x or n not in y):
+            out.append(("unreadable", n))
+        elif x.get(n) != y.get(n):
+            out.append(("different", n))
+    good = [n for n in names if n in x and x[n] == y.get(n)]
+    return out, len(good), sum(a[n][1] for n in good)
+
+
+def compare_trees(left, right):
+    """Is a backup complete? Compare everything, also over SSH. (side, path) to go to, or None."""
+    r = busy(T("Compare"), lambda task: differences(left, right, task))
+    if not r:
+        return None
+    diff, n, size = r
+    good = T("{0} files have the same contents ({1}).").format(commas(n), human(size))
+    if not diff:
+        message(T("Compare"), T("Everything is the same.") + "\n" + good)
+        return None
+    word = {
+        "left": T("only left"),
+        "right": T("only right"),
+        "different": T("different"),
+        "unreadable": T("unreadable"),
+    }
+    w = max(map(swidth, word.values())) + 2
+    rows = [fit(word[k], w) + n for k, n in diff]
+    i, _ = choose(T("Differences: {0}").format(len(rows)), rows, footer=good + "  " + T("Enter go to"))
+    return None if i is None else (int(diff[i][0] == "right"), diff[i][1])
 
 
 def compare_files(a, b):
@@ -457,7 +532,7 @@ def multi_rename(path, names):
             error(T("Some names are duplicate, already exist or are invalid. Adjust the mask."))
             continue
         # in two steps, so that a→b and b→a work together
-        done = []
+        done, ready = [], []
         try:
             for k, (a, _) in enumerate(todo):
                 t = f".qc-rename-{os.getpid()}-{k}"
@@ -466,10 +541,12 @@ def multi_rename(path, names):
             for (t, a), (_, b) in zip(list(done), todo):
                 os.rename(os.path.join(path, t), os.path.join(path, b))
                 done.remove((t, a))
+                ready.append((os.path.join(path, b), None, os.path.join(path, a)))
         except OSError as e:
             for t, a in done:
                 os.rename(os.path.join(path, t), os.path.join(path, a))
             error(T("Renaming failed: {0}").format(e))
+        undo.add(ready)
         return True
 
 

@@ -313,7 +313,7 @@ class ListBox:
         self.title, self.items, self.keys, self.footer = title, items, keys, footer
         self.styles, self.filt, self.q, self.top = styles, filt, "", 0
         self.w = min(
-            ui.w - 4, width or max([swidth(clean(i)) for i in items] + [swidth(title) + 4, swidth(footer), 24]) + 6
+            ui.w - 4, width or max([swidth(clean(i)) for i in items] + [swidth(title) + 4, swidth(footer) + 2, 24]) + 6
         )
         self.view = list(range(len(items)))
         self.cur = min(max(idx, 0), max(len(items) - 1, 0))
